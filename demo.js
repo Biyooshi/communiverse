@@ -1,21 +1,95 @@
-/* Public demo shim: the app runs without its server. API reads come from frozen CLIENT-mode snapshots
-   (server-side anonymized, no member names or contacts); every write is refused. */
+/* Public demo shim — the app runs without its server.
+   - Client view: frozen CLIENT-mode snapshots (server-side anonymized), open to anyone with the link.
+   - Admin view: api/admin.bin, encrypted with AES-256-GCM; the key is derived from the admin password with
+     PBKDF2-SHA256 (600,000 iterations). Without the password the file is unreadable. Decryption happens only in
+     this browser tab; the derived key is kept in sessionStorage (closing the tab logs out).
+   - Every write (POST) is refused: the demo is read-only. */
 (() => {
+  'use strict';
   const realFetch = window.fetch.bind(window);
+  const ITER = 600000, SKEY = 'cv-demo-key';
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const ss = { get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) { } }, del: k => { try { sessionStorage.removeItem(k); } catch (e) { } } };
+  const b64 = { to: u8 => btoa(String.fromCharCode(...u8)), from: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
+  const ADMIN_USER = { username: 'admin', display_name: 'Admin demo', role: 'admin' };
+  const CLIENT_USER = { username: 'demo', display_name: 'Demo publik', role: 'client' };
+
+  let bundle = null, unlocking = null;
+  async function blob() { return new Uint8Array(await (await realFetch('api/admin.bin', { cache: 'no-cache' })).arrayBuffer()); }
+  async function open(key, buf) {
+    const gz = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(20, 32) }, key, buf.slice(32)); // throws on a wrong key
+    const text = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(text);
+  }
+  async function unlockWithPassword(password) {
+    const buf = await blob();
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: buf.slice(4, 20), iterations: ITER }, base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+    bundle = await open(key, buf);
+    ss.set(SKEY, b64.to(new Uint8Array(await crypto.subtle.exportKey('raw', key))));
+  }
+  async function unlockFromSession() {
+    const raw = ss.get(SKEY); if (!raw) return false;
+    try {
+      const key = await crypto.subtle.importKey('raw', b64.from(raw), { name: 'AES-GCM' }, false, ['decrypt']);
+      bundle = await open(key, await blob()); return true;
+    } catch (e) { ss.del(SKEY); return false; }
+  }
+  const ready = () => unlocking || (unlocking = unlockFromSession());
+  const hasSession = !!ss.get(SKEY);
+
+  // the app reads its starting mode from localStorage when it loads
+  try { if (!hasSession) localStorage.setItem('cv-mode', 'client'); } catch (e) { }
+
   window.fetch = async (input, opts) => {
     const url = typeof input === 'string' ? input : input.url;
     if (!url.startsWith('/api/')) return realFetch(input, opts);
-    if (opts && opts.method && opts.method.toUpperCase() !== 'GET') return json({ error: 'Demo publik bersifat hanya-baca.' }, 403);
     const u = new URL(url, location.origin), ep = u.pathname.slice(5);
-    if (ep === 'me') return realFetch('api/me.json');
-    if (!/^[a-z]+$/.test(ep)) return json({ error: 'Tidak tersedia di demo publik.' }, 403);
+    const method = (opts?.method || 'GET').toUpperCase();
+    await ready();
+    if (ep === 'login' && method === 'POST') {
+      const pw = JSON.parse(opts.body || '{}').password || '';
+      try { await unlockWithPassword(pw); try { localStorage.setItem('cv-mode', 'admin'); } catch (e) { } return json({ user: ADMIN_USER }); }
+      catch (e) { return json({ error: 'Kata sandi salah.' }, 401); }
+    }
+    if (ep === 'logout' && method === 'POST') { ss.del(SKEY); bundle = null; try { localStorage.setItem('cv-mode', 'client'); } catch (e) { } return json({ ok: true }); }
+    if (method !== 'GET') return json({ error: 'Demo bersifat hanya-baca: perubahan tidak disimpan.' }, 403);
+    if (ep === 'me') return json({ user: bundle ? ADMIN_USER : CLIENT_USER, setup_required: false });
+    const mode = u.searchParams.get('mode') || 'client';
+    if (bundle && mode === 'admin') {
+      const p = u.searchParams.get('period') || bundle.default_period;
+      const d = bundle.data[`${ep}|admin|${p}`];
+      return d ? json(d) : json({ error: 'Tidak tersedia di demo.' }, 404);
+    }
+    if (!/^[a-z]+$/.test(ep)) return json({ error: 'Tidak tersedia di tampilan Client.' }, 403);
     const r = await realFetch(`api/${ep}__${u.searchParams.get('period') || 'default'}.json`);
-    return r.ok ? r : json({ error: 'Tidak tersedia di demo publik.' }, 403);
+    return r.ok ? r : json({ error: 'Tidak tersedia di tampilan Client.' }, 403);
   };
-  try { localStorage.setItem('cv-mode', 'client'); } catch (e) { }
+
+  // ---- demo chrome: badge + "Masuk Admin" button, and a password-only login screen ----
   const style = document.createElement('style');
-  style.textContent = '#logout-btn{display:none!important}.demo-pill{white-space:nowrap}@media (max-width:700px){.demo-pill{display:none}}';
+  style.textContent = `html:not(.demo-admin) #logout-btn{display:none!important}
+    .demo-pill,.demo-login{white-space:nowrap}
+    @media (max-width:760px){.demo-pill{display:none}}
+    .demo-back{display:block;width:100%;margin-top:10px;text-align:center}`;
   document.head.appendChild(style);
-  document.querySelector('.top-actions')?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Versi demo statis: tampilan Client, nama dan kontak member dianonimkan, tidak bisa mengubah data.">Demo v1 · data dianonimkan</span>');
+  const bar = document.querySelector('.top-actions');
+  if (hasSession) {
+    document.documentElement.classList.add('demo-admin');
+    bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Mode Admin demo: data asli, hanya-baca. Tutup tab atau Logout untuk keluar.">Demo v1 · Admin</span>');
+  } else {
+    bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Tampilan Client: nama dan kontak member dianonimkan.">Demo v1 · Client</span><button class="btn demo-login" id="demo-login" type="button">Masuk Admin</button>');
+    document.getElementById('demo-login')?.addEventListener('click', () => {
+      if (typeof window.showAuth !== 'function') return;
+      window.showAuth({});
+      const f = document.getElementById('auth-form'); if (!f) return;
+      const user = f.querySelector('input[name=username]');
+      if (user) { user.value = 'admin'; user.closest('label').style.display = 'none'; }
+      f.querySelector('h1').textContent = 'Masuk sebagai Admin';
+      f.querySelector('.lead').textContent = 'Masukkan kata sandi Admin demo. Data member dibuka di browser ini saja dan tetap hanya-baca.';
+      f.querySelector('input[name=password]')?.focus();
+      f.querySelector('button[type=submit]').insertAdjacentHTML('afterend', '<button class="btn ghost demo-back" type="button">Kembali ke tampilan Client</button>');
+      f.querySelector('.demo-back').onclick = () => { document.querySelectorAll('.auth-wrap').forEach(x => x.remove()); document.body.classList.remove('auth-mode'); };
+    });
+  }
 })();
