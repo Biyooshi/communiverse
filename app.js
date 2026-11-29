@@ -1716,10 +1716,11 @@ function broadcast(box, d) {
   const fill = (tpl, r) => tpl.replace(/\{name\}/g, r.name || '').replace(/\{nickname\}/g, r.nick || (r.name || '').split(' ')[0]).replace(/\{first_name\}/g, (r.name || '').split(' ')[0]).replace(/\{company\}/g, r.company || '');
   box.innerHTML = `${sectionHead('Broadcast', 'Pilih audiens, tulis pesan, lalu kirim per orang lewat WhatsApp atau export CSV untuk blast di CRM (mis. Mekari Qontak). Placeholder: {name}, {nickname}, {first_name}, {company}.')}
     <div class="grid g-side"><div class="card"><div class="toolbar"><select class="select" id="bc-aud">${AUD.map(a => `<option value="${esc(a[0])}" ${a[0] === CRM.aud ? 'selected' : ''}>${esc(a[1])}</option>`).join('')}</select></div>
-      <label class="fld"><span>Message</span><textarea class="input" id="bc-tpl" rows="6">${esc(CRM.tpl)}</textarea></label>
+      <label class="fld"><span>Email subject</span><input class="input" id="bc-subj" value="${esc(CRM.subj || 'Kabar dari KULA by Mekari')}"></label>
+      <label class="fld" style="margin-top:10px"><span>Message</span><textarea class="input" id="bc-tpl" rows="6">${esc(CRM.tpl)}</textarea></label>
       <div class="kpi-desc" style="margin-top:8px">Preview untuk penerima pertama:</div><div class="quote" id="bc-prev"></div></div>
       <div class="card"><div class="card-title">Recipients</div><div class="kpi-desc" id="bc-count" style="margin:6px 0 12px"></div>
-        <div class="head-actions"><button class="btn" type="button" id="bc-copy">Copy all messages</button><button class="btn ghost" type="button" id="bc-csv">${icon('upload')} Export CSV</button></div>
+        <div class="head-actions"><button class="btn" type="button" id="bc-copy">Copy all messages</button><button class="btn ghost" type="button" id="bc-csv">${icon('upload')} Export CSV</button>${d.can_followup ? '<button class="btn ghost" type="button" id="bc-mail">Send email</button>' : ''}</div>
         <p class="kpi-desc" style="margin-top:12px">Kirim massal otomatis butuh WhatsApp Business API (mis. Mekari Qontak). Lihat docs/MEKARI_QONTAK_INTEGRATION.md.</p></div></div>
     <div id="bc-list" style="margin-top:16px"></div>`;
   const draw = () => {
@@ -1730,10 +1731,19 @@ function broadcast(box, d) {
     $('#bc-list').innerHTML = rs.length ? table([{ t: 'Name' }, { t: 'WhatsApp' }, { t: 'Email' }, { t: '' }], rs.slice(0, 300).map(r => [esc(r.nick ? `${r.name} (${r.nick})` : r.name), esc(r.phone || '—'), esc(r.email || '—'),
       r.phone ? `<a class="btn sm" href="${waLink(r.phone, fill(tpl, r))}" target="_blank" rel="noopener">Send via WhatsApp</a>` : '<span class="muted">tanpa nomor</span>'])) + (rs.length > 300 ? `<p class="kpi-desc">Menampilkan 300 pertama; export CSV berisi semua ${rs.length}.</p>` : '') : empty('Audiens kosong', 'Pilih audiens lain.');
     $('#bc-copy').onclick = () => { navigator.clipboard?.writeText(rs.map(r => `${r.name} (${r.phone || '-'}):\n${fill(tpl, r)}`).join('\n\n')).then(() => toast('Semua pesan disalin'), () => toast('Gagal menyalin')); };
+    if ($('#bc-mail')) $('#bc-mail').onclick = async () => {
+      const list = rs.filter(r => r.email), subj = CRM.subj || 'Kabar dari KULA by Mekari';
+      if (!list.length) { toast('Tidak ada penerima dengan email'); return; }
+      if (list.length > 100) { toast('Maksimal 100 email sekali kirim. Pilih audiens yang lebih kecil.'); return; }
+      if (!confirm(`Kirim email "${subj}" ke ${list.length} penerima dari Gmail Communiverse? Ini tidak bisa dibatalkan.`)) return;
+      try { const r = await api('/api/mail/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: list.map(x => ({ to: x.email, subject: subj, body: fill(tpl, x) })) }) });
+        toast(`${r.sent} email terkirim${r.failed?.length ? ` · ${r.failed.length} gagal` : ''}`); } catch (ex) { toast(ex.message); }
+    };
     $('#bc-csv').onclick = () => downloadCsv(`broadcast-${CRM.aud.replace(/\W+/g, '-')}.csv`, [['name', 'nickname', 'phone', 'email', 'message'], ...rs.map(r => [r.name, r.nick, r.phone, r.email, fill(tpl, r)])]);
   };
   $('#bc-aud').onchange = e => { CRM.aud = e.target.value; draw(); };
   $('#bc-tpl').oninput = e => { CRM.tpl = e.target.value; draw(); };
+  $('#bc-subj').oninput = e => { CRM.subj = e.target.value; };
   draw();
 }
 
@@ -2117,7 +2127,7 @@ async function pageConversations(view, arg) {
   };
   const ask = box => {
     box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Tanya apa saja tentang topik komunitas. AI mencocokkan data agregat Communiverse (kata kunci, volume, segmen, tier, activity) dengan informasi terbaru dari internet. Nama, kontak, dan isi pesan member tidak pernah dikirim ke AI.')}
-      ${c.assistant ? '' : callout('<strong>Asisten AI belum aktif.</strong> Server perlu kredensial Anthropic (<code>ANTHROPIC_API_KEY</code>). Setelah diisi dan server di-restart, panel ini langsung bisa dipakai.', 'warn', 'alert')}
+      ${c.assistant ? '' : callout(`<strong>Akun Claude communiverse.id belum tersambung.</strong> Jalankan <code>ant auth login</code> sekali di laptop server dan login dengan akun communiverse.id${can('users') ? ' (petunjuk di <a class="link" href="#/users">Users › Integrations</a>)' : ''}. Setelah itu muat ulang halaman ini.`, 'warn', 'alert')}
       <div class="card chat-card"><div class="chat-log" id="ai-log"></div>
         <div class="chat-suggest">${['Rangkum topik utama tiap grup 90 hari terakhir', 'Topik apa yang sedang tren di industri HR Indonesia dan belum banyak dibahas di KULA?', 'Usulkan 5 tema activity bulan depan berdasarkan data dan tren terbaru'].map(q => `<button class="btn sm ghost" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
         <form class="chat-input" id="ai-form"><textarea class="input" id="ai-q" rows="2" placeholder="Tulis pertanyaan… (Enter untuk kirim, Shift+Enter baris baru)" ${c.assistant ? '' : 'disabled'}></textarea><button class="btn" type="submit" ${c.assistant ? '' : 'disabled'}>Send</button></form></div>`;
@@ -2226,6 +2236,7 @@ async function pageUsers(view) {
         <label class="fld">Password awal<input class="input" type="password" name="password" required minlength="10" autocomplete="new-password" placeholder="minimal 10 karakter"></label>
         <div class="auth-err" id="nu-err"></div><button class="btn" type="submit">${icon('plus')} Add account</button></form>
     </div>
+    <section class="section" id="integrations"></section>
     <section class="section">${sectionHead('Security', '')}${callout('Password disimpan dalam bentuk hash (PBKDF2), bukan teks asli. Sesi berakhir otomatis setelah 12 jam. Setelah 5 kali salah password, login dikunci 15 menit. Akun Client tidak bisa membuka data per member walaupun alamat halaman diubah — pembatasannya dilakukan di server. Semua login, pembuatan akun, dan reset password tercatat di Jejak Audit (Data & Sumber).', 'good', 'check')}</section>`;
     $('#new-user').onsubmit = async e => {
       e.preventDefault();
@@ -2244,7 +2255,38 @@ async function pageUsers(view) {
     });
   };
   draw(d);
+  drawIntegrations();
 }
+// Connected accounts: Claude (Ask AI) + Gmail communiverse.id (follow-up & broadcast email)
+async function drawIntegrations() {
+  const box = $('#integrations'); if (!box) return;
+  const g = await api('/api/integrations', { method: 'GET' });
+  box.innerHTML = `${sectionHead('Integrations', 'Akun Communiverse yang tersambung ke aplikasi. Kredensial disimpan di server (laptop) saja, tidak di repo.')}
+    <div class="grid g2">
+      <div class="card"><div class="card-head"><div><div class="card-title">Claude (Ask AI)</div><div class="card-sub">Akun Claude communiverse.id untuk fitur Ask AI di halaman Topics</div></div><span class="chip ${g.claude.connected ? 'good' : 'warn'}">${g.claude.connected ? 'Connected' : 'Not connected'}</span></div>
+        ${g.claude.connected ? `<p class="kpi-desc">Sumber kredensial: <b>${esc(g.claude.source)}</b>.</p><button class="btn ghost" type="button" id="int-claude-test">Test connection</button>`
+          : `<p class="kpi-desc">Jalankan sekali di terminal laptop ini, lalu login dengan akun <b>communiverse.id</b> di browser (Claude Console / API):</p><pre class="code">ant auth login</pre><p class="kpi-desc">Setelah login, klik Refresh. Server tidak perlu di-restart.</p><button class="btn ghost" type="button" id="int-refresh">Refresh</button>`}
+        <div class="kpi-desc" id="int-claude-res" style="margin-top:8px"></div></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Gmail (follow-up & broadcast)</div><div class="card-sub">Email follow-up dikirim atas nama ${esc(g.gmail.user)}</div></div><span class="chip ${g.gmail.connected ? 'good' : 'warn'}">${g.gmail.connected ? 'Connected' : 'Not connected'}</span></div>
+        ${g.gmail.connected ? `<p class="kpi-desc">Terkirim hari ini: ${g.gmail.sent_today} / ${g.gmail.daily_limit}. Nama pengirim: <b>${esc(g.gmail.sender_name)}</b>.</p><div class="head-actions"><button class="btn ghost" type="button" id="int-mail-test">Send test email</button>${g.can_manage ? '<button class="btn ghost" type="button" id="int-mail-off">Disconnect</button>' : ''}</div>`
+          : g.can_manage ? `<form id="int-gmail" class="form-grid">
+            <label class="fld span2"><span>Gmail address</span><input class="input" name="user" value="${esc(g.gmail.user)}"></label>
+            <label class="fld span2"><span>App password (16 letters)</span><input class="input" name="app_password" type="password" autocomplete="off" placeholder="xxxx xxxx xxxx xxxx"></label>
+            <label class="fld span2"><span>Sender name</span><input class="input" name="sender_name" value="Communiverse"></label>
+            <p class="kpi-desc span2">Buat app password di <a class="link" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a> sambil login sebagai ${esc(g.gmail.user)} (2-Step Verification harus aktif). Password akun Google-nya sendiri tidak dipakai.</p>
+            <button class="btn" type="submit">Connect Gmail</button></form>` : '<p class="kpi-desc">Minta owner atau developer menyambungkan Gmail.</p>'}
+        <div class="kpi-desc" id="int-mail-res" style="margin-top:8px"></div></div>
+    </div>`;
+  const post = (op, body) => api(`/api/integrations/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const say = (id, t) => { $(id).textContent = t; };
+  if ($('#int-refresh')) $('#int-refresh').onclick = drawIntegrations;
+  if ($('#int-claude-test')) $('#int-claude-test').onclick = async e => { e.target.disabled = true; say('#int-claude-res', 'Menghubungi Claude…'); try { const r = await post('test-claude'); say('#int-claude-res', `Berhasil (${r.model}): "${r.reply}"`); } catch (ex) { say('#int-claude-res', ex.message); } e.target.disabled = false; };
+  if ($('#int-mail-test')) $('#int-mail-test').onclick = async e => { e.target.disabled = true; try { await post('test-email'); say('#int-mail-res', `Email tes terkirim ke ${g.gmail.user}. Cek inbox.`); } catch (ex) { say('#int-mail-res', ex.message); } e.target.disabled = false; };
+  if ($('#int-mail-off')) $('#int-mail-off').onclick = async () => { if (confirm('Putuskan Gmail dari aplikasi?')) { await post('gmail', { disconnect: true }); drawIntegrations(); } };
+  if ($('#int-gmail')) $('#int-gmail').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; say('#int-mail-res', 'Mengecek login Gmail…');
+    try { await post('gmail', Object.fromEntries(new FormData(e.target))); toast('Gmail tersambung'); drawIntegrations(); } catch (ex) { say('#int-mail-res', ex.message); b.disabled = false; } };
+}
+
 
 // ---------- boot ----------
 function applyMode() { $$('#mode-ctrl button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode)); }

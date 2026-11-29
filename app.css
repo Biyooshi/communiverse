@@ -564,3 +564,4 @@ p, .lead, .section-desc, .kpi-desc, .card-sub, .tt-sub, .tt-cov, .tt-none, .info
 .chat-suggest .btn { white-space: normal; text-align: left; }
 .chat-input { display: flex; gap: 8px; align-items: flex-end; }
 .chat-input textarea { flex: 1 1 auto; resize: vertical; font-family: inherit; }
+pre.code { background: var(--surface-3); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 8px 0; overflow-x: auto; }

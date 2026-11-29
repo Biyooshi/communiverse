@@ -399,13 +399,15 @@
       if (!canWrite) return err('Peran kamu tidak bisa mengubah follow-up.', 403);
       const f = loadF(); f[decodeURIComponent(ep.slice(10))] = { ...body, updated_by: 'admin', updated_at: now() }; localStorage.setItem(FKEY, JSON.stringify(f)); return ok({ saved: true });
     }
+    if (ep === 'integrations') return ok({ claude: { connected: false, source: null }, gmail: { connected: false, user: 'communiverse.id@gmail.com', sender_name: 'Communiverse', sent_today: 0, daily_limit: 400 }, can_manage: false });
+    if (ep.startsWith('integrations/') || ep.startsWith('mail/')) return err('Integrasi akun hanya tersedia di aplikasi dengan server.', 403);
     if (ep === 'livedocs') return ok({ last: null, can_sync: false, sources: { members: 'https://docs.google.com/spreadsheets/', activities: 'https://docs.google.com/spreadsheets/' } });
     if (ep.startsWith('livedocs/')) return err('Sync living documents hanya tersedia di aplikasi dengan server.', 403);
     if (ep === 'assistant') return method === 'GET' ? ok({ enabled: false }) : err('Ask AI hanya tersedia di aplikasi dengan server (butuh kredensial Anthropic).', 503);
     return null;
   }
   window.DemoEvents = {
-    isEventApi: ep => ['app-events', 'event-options', 'contributors', 'crm', 'livedocs', 'assistant'].includes(ep) || /^(app-events|registrations|public|followups|livedocs)\//.test(ep),
+    isEventApi: ep => ['app-events', 'event-options', 'contributors', 'crm', 'livedocs', 'assistant', 'integrations'].includes(ep) || /^(app-events|registrations|public|followups|livedocs|integrations|mail)\//.test(ep),
     async call(ep, method, opts, { bundle, period, canWrite, actor }) {
       ctx = { bundle, period }; if (!bundle) index = null;
       const ct = (opts?.headers?.['Content-Type'] || opts?.headers?.['content-type'] || '').toLowerCase();
