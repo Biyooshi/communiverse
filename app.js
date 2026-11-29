@@ -144,6 +144,9 @@ function tipPosition(el) {
       else if (r.y + r.height + 12 + h <= vh - 8) pos = [clampX(px - w / 2), r.y + r.height + 12];
       else pos = [clampX(px - w / 2), Math.max(8, r.y - h - 12)];
       lastPos = [pos[0] - c.left, pos[1] - c.top];
+      // the box can still grow after this (member lists render late): pull it back inside the screen once drawn
+      dom.style.marginTop = '0px';
+      requestAnimationFrame(() => { const b = dom.getBoundingClientRect(), over = b.bottom - (innerHeight - 8); if (over > 0) dom.style.marginTop = `-${Math.min(over, Math.max(0, b.top - 8))}px`; });
       return lastPos;
   };
 }
@@ -545,7 +548,7 @@ async function pageOverview(view) {
 
   <section class="section">
     ${sectionHead('Member Growth', admin() ? 'Jumlah pendaftar yang lolos seleksi (eligible) per bulan, berdasarkan tanggal registrasi di database.' : 'Jumlah member yang onboard per bulan, sesuai laporan bulanan.')}
-    <div class="card"><div class="card-head"><div><div class="card-title">${admin() ? 'Registrasi eligible per bulan' : 'Member onboard per bulan'}</div><div class="card-sub">Dipisah per segmen</div></div>${info('Pertumbuhan member', IX.growth)}</div><div id="c-growth" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
+    <div class="card"><div class="card-head"><div><div class="card-title">${admin() ? 'Eligible registrations per month' : 'Members onboarded per month'}</div><div class="card-sub">Dipisah per segmen</div></div>${info('Pertumbuhan member', IX.growth)}</div><div id="c-growth" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
     ${o.targets ? `<h3 style="margin:24px 0 12px">Targets July–November</h3><div class="grid g4">${o.targets.items.map(x => { const p = x.actual / x.target * 100; return `<div class="card"><div class="kpi-label card-i">${icon('target')}${esc(x.name)}${info(x.name, IX.target(x))}</div><div class="kpi-value num has-pop" ${targetPop(x, ms, evs)}>${fmt(x.actual)}<small>/ ${fmt(x.target)}</small></div>${bar(p, 100, p >= 100 ? 'var(--good)' : 'var(--brand)')}<div class="meter-row"><span>${p >= 100 ? 'Target tercapai' : 'Menuju target'}</span><span>${Math.round(p)}%</span></div></div>`; }).join('')}</div><p class="kpi-desc" style="margin-top:8px">Sumber: PDF Monthly Meeting Oktober, halaman ${o.targets.page}.</p>` : ''}
   </section>
 
@@ -611,7 +614,7 @@ function dimPop(d, K) {
   const n = d.detail.join(' ').match(/\d[\d,]*/)?.[0]?.replace(',', '');
   const map = {
     D1: ['Pernah hadir ≥1 event', K.ev1, 'Member aktif yang pernah hadir minimal satu event.'],
-    D2: ['Pernah kirim pesan WA', K.wa, 'Member aktif yang pernah mengirim pesan di grup.'],
+    D2: ['Sent a WA message', K.wa, 'Member aktif yang pernah mengirim pesan di grup.'],
     D3: ['Tidak bertahan (churn)', K.churn, 'Retensi = 1 − churn. Ini daftar member yang keluar.'],
     D4: ['Hadir ≥2 event', K.ev2, 'Member yang hadir dua kali atau lebih.'],
   }[d.key];
@@ -635,10 +638,10 @@ function segmentCard(s, ms) {
   return `<div class="card segcard" style="--c:${col}"><div class="card-head"><div><div class="card-title">${esc(s.name)}</div><div class="card-sub">${s.share}% dari member aktif</div></div><div style="display:flex;gap:6px;align-items:center">${segChip(s.name)}${segInfo(s)}</div></div>
     <div class="big num">${fmt(s.now)}</div><div class="kpi-desc">member aktif · <span style="color:var(--good);font-weight:700">+${s.new} baru</span> · <span style="color:var(--bad);font-weight:700">−${s.churn} churn</span> bulan ini</div>
     <div class="stat-list">
-      <div class="has-pop" ${pop(`${s.name} · pernah hadir event`, `${s.event_pct}%`, `Sekitar ${est(s.event_pct)} dari ${act} member aktif.`, K.ev1, est(s.event_pct))}><div class="meter-row"><span>Pernah hadir event</span><span>${s.event_pct}%</span></div>${bar(s.event_pct, 100, col, true)}</div>
-      <div class="has-pop" ${pop(`${s.name} · pernah kirim pesan WA`, `${s.wa_pct}%`, `Sekitar ${est(s.wa_pct)} dari ${act} member aktif.`, K.wa, est(s.wa_pct))}><div class="meter-row"><span>Pernah kirim pesan WA</span><span>${s.wa_pct}%</span></div>${bar(s.wa_pct, 100, col, true)}</div>
-      <div class="has-pop" ${pop(`${s.name} · Engaged ke atas`, `${s.engaged_n} orang`, 'Tier Engaged, Contributor, dan Champion.', K.engaged, s.engaged_n)}><div class="meter-row"><span>Engaged ke atas</span><span>${s.engaged_n} orang (${s.engaged_pct}%)</span></div>${bar(s.engaged_pct * 4, 100, col, true)}</div>
-      <div class="has-pop" ${pop(`${s.name} · belum pernah aktif`, `${s.silent_pct}%`, `Laporan: sekitar ${est(s.silent_pct)} member belum pernah aktif. Daftar ini berisi ${K.noev.length} member yang belum punya catatan aktivitas apa pun.`, K.noev, est(s.silent_pct), NOEV_NOTE)}><div class="meter-row"><span>Belum pernah aktif (silent)</span><span>${s.silent_pct}%</span></div>${bar(s.silent_pct, 100, 'var(--muted)', true)}</div>
+      <div class="has-pop" ${pop(`${s.name} · pernah hadir event`, `${s.event_pct}%`, `Sekitar ${est(s.event_pct)} dari ${act} member aktif.`, K.ev1, est(s.event_pct))}><div class="meter-row"><span>Attended an activity</span><span>${s.event_pct}%</span></div>${bar(s.event_pct, 100, col, true)}</div>
+      <div class="has-pop" ${pop(`${s.name} · pernah kirim pesan WA`, `${s.wa_pct}%`, `Sekitar ${est(s.wa_pct)} dari ${act} member aktif.`, K.wa, est(s.wa_pct))}><div class="meter-row"><span>Sent a WA message</span><span>${s.wa_pct}%</span></div>${bar(s.wa_pct, 100, col, true)}</div>
+      <div class="has-pop" ${pop(`${s.name} · Engaged ke atas`, `${s.engaged_n} orang`, 'Tier Engaged, Contributor, dan Champion.', K.engaged, s.engaged_n)}><div class="meter-row"><span>Engaged or higher</span><span>${s.engaged_n} orang (${s.engaged_pct}%)</span></div>${bar(s.engaged_pct * 4, 100, col, true)}</div>
+      <div class="has-pop" ${pop(`${s.name} · belum pernah aktif`, `${s.silent_pct}%`, `Laporan: sekitar ${est(s.silent_pct)} member belum pernah aktif. Daftar ini berisi ${K.noev.length} member yang belum punya catatan aktivitas apa pun.`, K.noev, est(s.silent_pct), NOEV_NOTE)}><div class="meter-row"><span>Never active (silent)</span><span>${s.silent_pct}%</span></div>${bar(s.silent_pct, 100, 'var(--muted)', true)}</div>
     </div>${g ? `<a class="link" data-group="${g}" style="margin-top:14px">Lihat ${list.length} anggota ${icon('right')}</a>` : ''}</div>`;
 }
 
@@ -653,7 +656,7 @@ function eventCard(e) {
       ${stat('Hadir', e.att, 'Hadir', `${when} · member yang tercatat hadir (non-member tidak ditampilkan).`, eventPeople(e, 'hadir'))}
       ${stat('Tidak hadir', miss, 'Tidak hadir', `${when} · member yang mendaftar tapi tidak datang.`, noCol ? [] : eventPeople(e, 'tidak'), noCol ? 'Tab event ini tidak punya kolom kehadiran, jadi yang tidak hadir tidak bisa diketahui.' : undefined, true)}
     </div>
-    ${bar(sr, 100, sr >= 70 ? 'var(--good)' : sr >= 40 ? 'var(--warn)' : 'var(--bad)')}<div class="meter-row"><span>Tingkat kehadiran</span><span>${Math.round(sr)}%</span></div></a>`;
+    ${bar(sr, 100, sr >= 70 ? 'var(--good)' : sr >= 40 ? 'var(--warn)' : 'var(--bad)')}<div class="meter-row"><span>Attendance rate</span><span>${Math.round(sr)}%</span></div></a>`;
 }
 
 function actionMini(a) {
@@ -717,16 +720,16 @@ function growthChart(el, ms, pdfGrowth) {
 // =====================================================================
 const MF = { q: '', seg: '', tier: '', status: '', sort: 'score', limit: 24 };
 const DIMS = [
-  { key: 'segment', title: 'Segmen', sub: 'Kelompok profesi yang dipilih saat mendaftar', seg: true },
-  { key: 'tier', title: 'Tier (teridentifikasi)', sub: 'Hanya member yang namanya disebut di laporan bulanan', order: TIERS, missing: 'Belum dihitung' },
-  { key: 'stage', title: 'Jenjang karier', sub: 'Posisi saat mendaftar', order: ['Executive / C-Suite', 'Director / Head of Department', 'Manager / Team Lead', 'Senior-Level', 'Mid-Level', 'Entry-Level', 'Business Owner', 'Kosong', 'Tidak valid (perlu cek)'] },
-  { key: 'exp', title: 'Pengalaman kerja', sub: 'Lama pengalaman profesional', order: ['Less than 1 year', '1-3 years', '4-7 years', '8-12 years', 'More than 12 years', 'Kosong', 'Tidak valid (perlu cek)'] },
-  { key: 'province', title: 'Domisili (provinsi)', sub: '8 provinsi terbanyak', top: 8 },
-  { key: 'industry', title: 'Industri', sub: '8 industri terbanyak', top: 8 },
-  { key: 'acq', title: 'Asal akuisisi', sub: 'Event tempat member direkrut, dari catatan tim' },
-  { key: 'interests', title: 'Minat berkontribusi', sub: 'Bisa lebih dari satu pilihan', multi: true },
-  { key: 'motives', title: 'Alasan bergabung', sub: 'Bisa lebih dari satu pilihan', multi: true, top: 8 },
-  { key: 'mekari', title: 'Pengguna produk Mekari', sub: 'Jawaban saat registrasi' },
+  { key: 'segment', title: 'Segment', sub: 'Kelompok profesi yang dipilih saat mendaftar', seg: true },
+  { key: 'tier', title: 'Tier (identified)', sub: 'Hanya member yang namanya disebut di laporan bulanan', order: TIERS, missing: 'Belum dihitung' },
+  { key: 'stage', title: 'Career stage', sub: 'Posisi saat mendaftar', order: ['Executive / C-Suite', 'Director / Head of Department', 'Manager / Team Lead', 'Senior-Level', 'Mid-Level', 'Entry-Level', 'Business Owner', 'Kosong', 'Tidak valid (perlu cek)'] },
+  { key: 'exp', title: 'Work experience', sub: 'Lama pengalaman profesional', order: ['Less than 1 year', '1-3 years', '4-7 years', '8-12 years', 'More than 12 years', 'Kosong', 'Tidak valid (perlu cek)'] },
+  { key: 'province', title: 'Location (province)', sub: '8 provinsi terbanyak', top: 8 },
+  { key: 'industry', title: 'Industry', sub: '8 industri terbanyak', top: 8 },
+  { key: 'acq', title: 'Acquired via', sub: 'Event tempat member direkrut, dari catatan tim' },
+  { key: 'interests', title: 'Wants to contribute as', sub: 'Bisa lebih dari satu pilihan', multi: true },
+  { key: 'motives', title: 'Reasons to join', sub: 'Bisa lebih dari satu pilihan', multi: true, top: 8 },
+  { key: 'mekari', title: 'Mekari product users', sub: 'Jawaban saat registrasi' },
 ];
 const LABEL_ID = { 'Just want to participate for now': 'Ingin ikut berpartisipasi dulu', 'Sharing my experience/case studies': 'Berbagi pengalaman/studi kasus', 'Helping organize events or program': 'Membantu mengadakan event', 'Being a mentor': 'Menjadi mentor',
   'Networking opportunities': 'Networking', 'Industry insights and trends': 'Insight & tren industri', 'Professional development': 'Pengembangan profesional', 'Access to exclusive events/webinars': 'Akses event/webinar eksklusif', 'Problem-solving and advice': 'Diskusi solusi & saran', 'Mentorship': 'Mentorship',
@@ -972,7 +975,7 @@ async function pageTiers(view) {
   const ER_PEOPLE = { 'WhatsApp ER': K.wa, 'Event ER': K.ev1, 'Overall ER (union)': K.union };
   const ER_TEXT = { 'WhatsApp ER': 'Member aktif yang pernah mengirim pesan di grup WhatsApp.', 'Event ER': 'Member aktif yang pernah hadir minimal satu event.', 'Overall ER (union)': 'Member aktif yang pernah aktif di salah satunya — WhatsApp atau event.' };
   view.innerHTML = `
-  ${pageHead(`Laporan ${esc(r.label)}`, 'Tier &amp; Engagement', 'Seberapa terlibat member KULA, dan siapa yang paling dekat untuk naik ke tier berikutnya. Gunakan halaman ini untuk menentukan siapa yang perlu dihubungi lebih dulu, bukan broadcast ke semua orang.')}
+  ${pageHead(`Report · ${esc(r.label)}`, 'Tiers &amp; Engagement', 'Seberapa terlibat member KULA, dan siapa yang paling dekat untuk naik ke tier berikutnya. Gunakan halaman ini untuk menentukan siapa yang perlu dihubungi lebih dulu, bukan broadcast ke semua orang.')}
   <section class="section" style="margin-top:0">
     ${sectionHead('Engagement Rate', 'Persentase member aktif yang pernah terlibat, dihitung kumulatif sejak Juli 2025.')}
     <div class="grid g3">${r.er_breakdown.map(x => kpi({ label: x.label, value: esc(x.value), pop: pop(x.label, esc(x.value), esc(x.detail[0]), ER_PEOPLE[x.label] || [], +(x.detail[0].match(/\d[\d,]*/)?.[0] || '0').replace?.(',', '') || undefined), ico: x.label.startsWith('WhatsApp') ? 'chat' : x.label.startsWith('Event') ? 'calendar' : 'heart', desc: `${esc(ER_TEXT[x.label] || '')}<br>${esc(x.detail.join(' · '))}` })).join('')}</div>
@@ -1022,9 +1025,9 @@ async function pageSegments(view) {
   S.report = r;
   const ms = await members();
   setCrumbs([['Segments', '#/segments']]);
-  const metrics = [['event_pct', 'Pernah hadir event'], ['wa_pct', 'Pernah kirim pesan'], ['engaged_pct', 'Engaged ke atas'], ['silent_pct', 'Silent (belum aktif)']];
+  const metrics = [['event_pct', 'Attended an activity'], ['wa_pct', 'Sent a message'], ['engaged_pct', 'Engaged or higher'], ['silent_pct', 'Silent (never active)']];
   view.innerHTML = `
-  ${pageHead(`Laporan ${esc(r.label)}`, 'Perbandingan Segmen', 'Marketing, HR, dan Business Owner dikelola oleh Community Officer yang berbeda. Halaman ini membandingkan keterlibatan ketiganya agar strategi tiap segmen bisa disesuaikan.')}
+  ${pageHead(`Report · ${esc(r.label)}`, 'Segment Comparison', 'Marketing, HR, dan Business Owner dikelola oleh Community Officer yang berbeda. Halaman ini membandingkan keterlibatan ketiganya agar strategi tiap segmen bisa disesuaikan.')}
   <div class="grid g3">${r.segments.map(s => segmentCard(s, ms)).join('')}</div>
   <section class="section">
     ${sectionHead('Engagement by Segment', 'Persentase dari member aktif di masing-masing segmen (kumulatif).')}
@@ -1083,7 +1086,7 @@ async function pageEvents(view) {
   S.eventsAll = E;
   const addBtn = AE.can_write ? `<button class="btn" id="ev-add">${icon('plus')} Add activity</button>` : '';
   const managed = `<section class="section" style="margin-top:0">${sectionHead('Activities Managed in the App', 'Event baru beserta checklist persiapan, pendaftar (approve / decline), dan kontributornya. Klik kartu untuk membuka detail.', '')}
-    ${AE.events.length ? `<div class="grid g3">${AE.events.map(appEventCard).join('')}</div>` : empty('Belum ada event yang dikelola di aplikasi', AE.can_write ? 'Klik <b>Tambah event</b> untuk membuat event baru lengkap dengan checklist persiapannya.' : 'Tim Communiverse belum menambahkan event baru.', 'calendar')}</section>`;
+    ${AE.events.length ? `<div class="grid g3">${AE.events.map(appEventCard).join('')}</div>` : empty('No activities managed in the app yet', AE.can_write ? 'Klik <b>Tambah event</b> untuk membuat event baru lengkap dengan checklist persiapannya.' : 'Tim Communiverse belum menambahkan event baru.', 'calendar')}</section>`;
   const bindAdd = () => { const b = $('#ev-add'); if (b) b.onclick = () => openEventModal(AE); };
   if (!E.length) { view.innerHTML = pageHead('Activities', 'KULA Activities', '', addBtn) + managed; bindAdd(); return; }
   const reg = E.reduce((s, e) => s + e.reg, 0), att = E.reduce((s, e) => s + e.att, 0);
@@ -1091,7 +1094,7 @@ async function pageEvents(view) {
   view.innerHTML = `
   ${pageHead('Cumulative', 'KULA Activities', `${E.length} event sejak ${tgl(E[0].date)}. Lihat tingkat kehadiran setiap event dan buka detailnya untuk melihat kontributor, feedback, dan peserta.`, addBtn)}
   ${managed}
-  <h2 class="sub-title">Rekap event dari laporan bulanan</h2>
+  <h2 class="sub-title">Activity recap from monthly reports</h2>
   <div class="grid g4">
     ${kpi({ label: 'Total activities', value: E.length, ico: 'calendar', desc: `${tgl(E[0].date)} – ${tgl(E[E.length - 1].date)}` })}
     ${kpi({ label: 'Total registrants', value: fmt(reg), ico: 'users', desc: `Rata-rata ${Math.round(reg / E.length)} per event` })}
@@ -1375,18 +1378,18 @@ function openBackground(r, d, reload) {
       <div class="chips" style="margin-top:8px">${regOrigin(r)}${m ? tierChip(m.tier) : ''}<span class="chip ${DECISION_CLS[r.decision]}">${esc(d.decisions[r.decision])}</span></div></div>
     <button class="icon-btn" id="drawer-close" aria-label="Tutup">${icon('x')}</button></div></div>
     <div class="drawer-body bg-body">
-      ${r.bg.flags.length ? `<div class="bg-sec">Catatan pengecekan</div>${flagList(r.bg.flags)}` : ''}
-      <div class="bg-sec">Data dari form pendaftaran</div>
+      ${r.bg.flags.length ? `<div class="bg-sec">Check notes</div>${flagList(r.bg.flags)}` : ''}
+      <div class="bg-sec">Registration form data</div>
       ${kv([['Email', esc(r.email)], ['WhatsApp', esc(r.phone)], ['Coming from', esc(r.origin || '—')], ['Company', esc(r.company)], ['Job title', esc(r.job_role)], ['Heard about it from', esc(r.heard_from)], ['Registered at', esc(r.submitted_at)], ['Data source', esc(r.source)], ['Match method', esc(r.match_method || '—')]])}
-      ${ans.length ? `<div class="bg-sec">Jawaban lain di form</div>${kv(ans.map(([k, v]) => [k, esc(v)]))}` : ''}
-      ${m ? `<div class="bg-sec">Profil member KULA</div>
+      ${ans.length ? `<div class="bg-sec">Other form answers</div>${kv(ans.map(([k, v]) => [k, esc(v)]))}` : ''}
+      ${m ? `<div class="bg-sec">KULA member profile</div>
       ${kv([['Segment', esc(m.segment)], ['Tier & points', `${esc(m.tier)} · ${fmt(m.score)} poin`], ['Activities attended', `${m.events} event${m.missed ? ` · ${m.missed}× daftar tidak hadir` : ''}`], ['WhatsApp messages', `${fmt(m.wa)}${m.wa_last ? ` · terakhir ${tgl(m.wa_last)}` : ''}`],
         ['WA group status', esc(m.wa_status || '—')], ['Joined', m.join ? tgl(m.join) : '—'], ['Churn', m.churn ? `<span class="chip bad">${tgl(m.churn)}</span>` : 'Tidak'], ['Contributor', m.contributor ? 'Pernah' : 'Belum'],
         ['Career stage', esc(m.stage)], ['Experience', esc(lid(m.exp))], ['Industry', esc(m.industry)], ['Location', esc([m.city, m.province].filter(Boolean).join(', '))], ['Mekari user', esc(m.mekari)], ['Enterprise', esc(m.enterprise)],
         ['Wants to contribute', esc((m.interests || []).map(lid).join(', '))]])}
-      ${r.bg.history.length ? `<div class="bg-sec">Riwayat di KULA</div>${r.bg.history.map(h => `<div class="mrow" style="cursor:default"><span class="kpi-ico">${icon(h.what.startsWith('Hadir') ? 'check' : h.what.startsWith('Kontributor') ? 'mic' : 'x')}</span><div class="grow"><div style="font-weight:700">${esc(h.name)}</div><div class="kpi-desc">${tgl(h.date)} · ${esc(h.what)}</div></div></div>`).join('')}` : ''}
-      ${r.bg.other_app_events?.length ? `<div class="bg-sec">Event lain di aplikasi</div>${r.bg.other_app_events.map(p => `<div class="kpi-desc">${tgl(p.date)} · ${esc(p.name)} · <b>${esc(d.decisions[p.decision])}</b></div>`).join('')}` : ''}` : ''}
-      ${r.decision_note ? `<div class="bg-sec">Catatan keputusan</div><div class="kpi-desc">"${esc(r.decision_note)}" — ${esc(r.decided_by || '')}</div>` : ''}
+      ${r.bg.history.length ? `<div class="bg-sec">History in KULA</div>${r.bg.history.map(h => `<div class="mrow" style="cursor:default"><span class="kpi-ico">${icon(h.what.startsWith('Hadir') ? 'check' : h.what.startsWith('Kontributor') ? 'mic' : 'x')}</span><div class="grow"><div style="font-weight:700">${esc(h.name)}</div><div class="kpi-desc">${tgl(h.date)} · ${esc(h.what)}</div></div></div>`).join('')}` : ''}
+      ${r.bg.other_app_events?.length ? `<div class="bg-sec">Other activities in the app</div>${r.bg.other_app_events.map(p => `<div class="kpi-desc">${tgl(p.date)} · ${esc(p.name)} · <b>${esc(d.decisions[p.decision])}</b></div>`).join('')}` : ''}` : ''}
+      ${r.decision_note ? `<div class="bg-sec">Decision note</div><div class="kpi-desc">"${esc(r.decision_note)}" — ${esc(r.decided_by || '')}</div>` : ''}
     </div>
     <div class="drawer-nav bg-foot">${decisionButtons(r)}${admin() && m ? `<a class="link" href="#/member/${m.id}">Profil lengkap ${icon('right')}</a>` : ''}${W ? `<button class="btn sm ghost" type="button" id="bg-del">Delete</button>` : ''}</div>`;
   $('#drawer-close').onclick = closeDrawer;
@@ -1455,7 +1458,7 @@ function openManualModal(e, reload) {
 // ---------- analysis ----------
 function countBars(items) {
   const max = Math.max(...items.map(x => x.n), 1), tot = items.reduce((a, x) => a + x.n, 0);
-  return items.map(x => `<div class="cbar"><div class="meter-row"><span class="cbar-l">${esc(x.label)}</span><span>${x.n} <span class="muted">(${pct(x.n, tot, 0)})</span></span></div>${bar(x.n, max, 'var(--brand)', true)}</div>`).join('');
+  return items.map(x => `<div class="cbar"><div class="meter-row"><span class="cbar-l" title="${esc(x.label)}">${esc(x.label)}</span><span>${x.n} <span class="muted">(${pct(x.n, tot, 0)})</span></span></div>${bar(x.n, max, 'var(--brand)', true)}</div>`).join('');
 }
 function analysisHtml(a) {
   if (!a.n) return empty('Belum ada data untuk dianalisis', 'Analisis muncul otomatis setelah pendaftar di-import dari Google Form atau ditambahkan manual.', 'pie');
@@ -1720,7 +1723,7 @@ function broadcast(box, d) {
       <label class="fld" style="margin-top:10px"><span>Message</span><textarea class="input" id="bc-tpl" rows="6">${esc(CRM.tpl)}</textarea></label>
       <div class="kpi-desc" style="margin-top:8px">Preview untuk penerima pertama:</div><div class="quote" id="bc-prev"></div></div>
       <div class="card"><div class="card-title">Recipients</div><div class="kpi-desc" id="bc-count" style="margin:6px 0 12px"></div>
-        <div class="head-actions"><button class="btn" type="button" id="bc-copy">Copy all messages</button><button class="btn ghost" type="button" id="bc-csv">${icon('upload')} Export CSV</button>${d.can_followup ? '<button class="btn ghost" type="button" id="bc-mail">Send email</button>' : ''}</div>
+        <div class="head-actions"><button class="btn" type="button" id="bc-copy">Copy all messages</button><button class="btn ghost" type="button" id="bc-csv">${icon('upload')} Export CSV</button>${d.can_followup ? (d.mail_ready ? '<button class="btn ghost" type="button" id="bc-mail">Send email</button>' : `<button class="btn ghost" type="button" disabled data-tip="Sambungkan Gmail communiverse.id dulu di Users › Integrations">Send email</button>`) : ''}</div>
         <p class="kpi-desc" style="margin-top:12px">Kirim massal otomatis butuh WhatsApp Business API (mis. Mekari Qontak). Lihat docs/MEKARI_QONTAK_INTEGRATION.md.</p></div></div>
     <div id="bc-list" style="margin-top:16px"></div>`;
   const draw = () => {
@@ -1767,7 +1770,7 @@ async function pageLiving(box) {
       <div class="card"><span class="kpi-ico">${icon('users')}</span><h3 style="margin-top:12px">Member registration</h3><p class="kpi-desc">Respons Google Form pendaftaran KULA (sheet terpublikasi).</p><a class="link" href="${esc(d.sources.members)}" target="_blank" rel="noopener">Open source</a></div>
       <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">Master Event</h3><p class="kpi-desc">Satu tab per activity: pendaftar & kehadiran.</p><a class="link" href="${esc(d.sources.activities)}" target="_blank" rel="noopener">Open source</a></div>
     </div>
-    ${!L ? empty('Belum pernah sync', d.can_sync ? 'Klik <b>Sync now</b> untuk mengambil versi terbaru dan melihat hasil crosscheck.' : 'Minta owner, developer, atau community manager menjalankan sync.', 'file') : `
+    ${!L ? empty('Never synced', d.can_sync ? 'Klik <b>Sync now</b> untuk mengambil versi terbaru dan melihat hasil crosscheck.' : 'Minta owner, developer, atau community manager menjalankan sync.', 'file') : `
     <p class="kpi-desc">Sync terakhir: <b>${esc(L.at.replace('T', ' '))}</b> oleh ${esc(L.by)}.</p>
     <div class="grid g4" style="margin:12px 0 16px">
       ${kpi({ label: 'Rows in sheet', value: fmt(L.members.remote_rows), ico: 'file', desc: L.members.last_import ? `Import terakhir: ${fmt(L.members.last_import.row_count)} baris (${tgl(L.members.last_import.imported_at)})` : '' })}
@@ -2062,11 +2065,11 @@ function segmentIndicators(ms, r) {
 function bindSegmentIndicators(ms, r) {
   if (!admin() || !$('#seg-ind')) return;
   const IND = [
-    ['noev', 'Silent (belum pernah aktif)', K => K.noev, s => `Laporan: ${s ? `${s.silent_pct}% silent` : `${r.segment_total.silent_pct}% silent`}. ${NOEV_NOTE}`],
-    ['ev1', 'Pernah hadir event', K => K.ev1, s => `Laporan: ${s ? s.event_pct : r.segment_total.event_pct}% pernah hadir event. Daftar ini dihitung dari absensi per event.`],
-    ['wa', 'Pernah kirim pesan WA', K => K.wa, s => `Laporan: ${s ? s.wa_pct : r.segment_total.wa_pct}% pernah kirim pesan. Daftar ini dihitung dari export WhatsApp 4 grup.`],
-    ['engaged', 'Engaged ke atas', K => K.engaged, s => `Laporan: ${s ? s.engaged_n : r.segment_total.engaged_n} orang Engaged ke atas.`],
-    ['contrib', 'Kontributor', K => K.contrib, () => 'Pernah menjadi MC, speaker, atau moderator.'],
+    ['noev', 'Silent (never active)', K => K.noev, s => `Laporan: ${s ? `${s.silent_pct}% silent` : `${r.segment_total.silent_pct}% silent`}. ${NOEV_NOTE}`],
+    ['ev1', 'Attended an activity', K => K.ev1, s => `Laporan: ${s ? s.event_pct : r.segment_total.event_pct}% pernah hadir event. Daftar ini dihitung dari absensi per event.`],
+    ['wa', 'Sent a WA message', K => K.wa, s => `Laporan: ${s ? s.wa_pct : r.segment_total.wa_pct}% pernah kirim pesan. Daftar ini dihitung dari export WhatsApp 4 grup.`],
+    ['engaged', 'Engaged or higher', K => K.engaged, s => `Laporan: ${s ? s.engaged_n : r.segment_total.engaged_n} orang Engaged ke atas.`],
+    ['contrib', 'Contributors', K => K.contrib, () => 'Pernah menjadi MC, speaker, atau moderator.'],
     ['churn', 'Churn', K => K.churn, () => 'Sudah keluar dari komunitas.'],
   ];
   const draw = () => {
@@ -2076,7 +2079,7 @@ function bindSegmentIndicators(ms, r) {
     $('#si-note').innerHTML = esc(note(s));
     $('#si-list').innerHTML = list.slice(0, 24).map(SEGI.ind === 'noev' ? activationCard : memberCard).join('') || empty('Belum ada nama', 'Belum ada member yang teridentifikasi untuk indikator ini.');
     $('#si-all').style.display = list.length > 24 ? '' : 'none';
-    $('#si-all').textContent = `Buka semua ${list.length} di panel`;
+    $('#si-all').textContent = `Open all ${list.length} in panel`;
     $('#si-all').onclick = () => openDrawer({ title: `${label}${SEGI.seg ? ` · ${SEGI.seg}` : ''}`, sub: note(s), list });
     $$('#si-ind .tab').forEach(x => x.onclick = () => { SEGI.ind = x.dataset.k; draw(); });
   };
@@ -2222,7 +2225,7 @@ async function pageUsers(view) {
     view.innerHTML = `
     ${pageHead('Operations', 'Users', 'Siapa saja yang bisa membuka aplikasi ini. Admin melihat semua data member; Client hanya melihat ringkasan komunitas (Ringkasan, Segmen, Event, Metodologi) tanpa nama member.')}
     <div class="grid g-side">
-      <div class="card"><div class="card-head"><div><div class="card-title">Daftar akun (${data.users.length})</div><div class="card-sub">Reset password atau menonaktifkan akun langsung mengakhiri semua sesi akun itu</div></div></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Accounts (${data.users.length})</div><div class="card-sub">Reset password atau menonaktifkan akun langsung mengakhiri semua sesi akun itu</div></div></div>
         ${table([{ t: 'Account' }, { t: 'Role' }, { t: 'Status' }, { t: 'Last login' }, { t: '' }], data.users.map(u => [
           `<b>${esc(u.display_name)}</b><div class="kpi-desc">${esc(u.username)}${u.username === data.me ? ' · kamu' : ''}</div>`,
           `<span class="chip ${u.role === 'client' ? '' : 'tier'}">${esc(ROLE_LABEL[u.role] || u.role)}</span>`,
@@ -2232,7 +2235,7 @@ async function pageUsers(view) {
       <form class="card" id="new-user"><div class="card-title">Add account</div><div class="card-sub" style="margin-bottom:12px">Berikan username & password ke orangnya lewat jalur pribadi.</div>
         <label class="fld">Nama tampilan<input class="input" name="display_name" required placeholder="mis. Tim KULA Mekari"></label>
         <label class="fld">Username<input class="input" name="username" required placeholder="mis. kula.client"></label>
-        <label class="fld">Peran<select class="select" name="role">${[['client', 'hanya-baca + approve/decline pendaftar'], ['event_officer', 'kelola activity + follow-up'], ['community_officer', 'follow-up & broadcast'], ['community_manager', 'kelola activity, follow-up, import'], ['developer', 'akses penuh'], ['owner', 'akses penuh']].map(([v, d]) => `<option value="${v}">${ROLE_LABEL[v]} — ${d}</option>`).join('')}</select></label>
+        <label class="fld">Peran<select class="select" name="role">${[['client', 'read-only + approve/decline registrants'], ['event_officer', 'activities + follow-up'], ['community_officer', 'follow-up & broadcast'], ['community_manager', 'activities, follow-up, import'], ['developer', 'full access'], ['owner', 'full access']].map(([v, d]) => `<option value="${v}">${ROLE_LABEL[v]} — ${d}</option>`).join('')}</select></label>
         <label class="fld">Password awal<input class="input" type="password" name="password" required minlength="10" autocomplete="new-password" placeholder="minimal 10 karakter"></label>
         <div class="auth-err" id="nu-err"></div><button class="btn" type="submit">${icon('plus')} Add account</button></form>
     </div>
