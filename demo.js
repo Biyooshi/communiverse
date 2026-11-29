@@ -37,6 +37,7 @@
   }
   const ready = () => unlocking || (unlocking = unlockFromSession());
   const hasSession = !!ss.get(SKEY);
+  window.CV_ANON = !hasSession;   // without the Admin bundle the demo only has the anonymized snapshot
 
   // the registration form lives next to the app on GitHub Pages (form.html?t=<token>)
   window.CV_FORM_URL = token => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}form.html?t=${token}`;
@@ -52,7 +53,7 @@
     await ready();
     if (ep === 'login' && method === 'POST') {
       const pw = JSON.parse(opts.body || '{}').password || '';
-      try { await unlockWithPassword(pw); try { localStorage.setItem('cv-mode', 'admin'); } catch (e) { } return json({ user: ADMIN_USER }); }
+      try { await unlockWithPassword(pw); window.CV_ANON = false; try { localStorage.setItem('cv-mode', 'admin'); } catch (e) { } return json({ user: ADMIN_USER }); }
       catch (e) { return json({ error: 'Kata sandi salah.' }, 401); }
     }
     if (ep === 'logout' && method === 'POST') { ss.del(SKEY); bundle = null; try { localStorage.setItem('cv-mode', 'client'); } catch (e) { } return json({ ok: true }); }
@@ -65,7 +66,7 @@
     if (method !== 'GET') return json({ error: 'Demo bersifat hanya-baca: perubahan tidak disimpan.' }, 403);
     if (ep === 'me') return json({ user: bundle ? ADMIN_USER : CLIENT_USER, setup_required: false });
     const mode = u.searchParams.get('mode') || 'client';
-    if (bundle && mode === 'admin') {
+    if (bundle) {   // unlocked: Admin and Client both read the full data; only Admin may change things
       const p = u.searchParams.get('period') || bundle.default_period;
       const d = bundle.data[`${ep}|admin|${p}`];
       return d ? json(window.DemoEvents ? window.DemoEvents.patch(ep, d, { bundle, period: p }) : d) : json({ error: 'Tidak tersedia di demo.' }, 404);

@@ -17,7 +17,7 @@
   };
   const DETAIL_STEPS = [['date', 'Tetapkan tanggal event'], ['time', 'Tetapkan jam'], ['location', 'Tetapkan lokasi / link meeting'], ['pic', 'Tentukan PIC event'], ['form', 'Buat form pendaftaran']];
   const HEARD = ['Grup WhatsApp KULA', 'Instagram', 'LinkedIn', 'Teman / rekan kerja', 'Email / newsletter', 'Lainnya'];
-  const STD = [['name', 'Nama lengkap', true], ['email', 'Email', true], ['phone', 'Nomor WhatsApp', true], ['company', 'Perusahaan', false], ['job_role', 'Jabatan', false], ['heard_from', 'Tahu event ini dari mana?', false]];
+  const STD = [['name', 'Nama lengkap', true], ['email', 'Email', true], ['phone', 'Nomor WhatsApp', true], ['origin', 'Berangkat dari kota / kabupaten mana?', true], ['company', 'Perusahaan', false], ['job_role', 'Jabatan', false], ['heard_from', 'Tahu event ini dari mana?', false]];
   const details = e => DETAIL_STEPS.map(([k, label]) => ({ key: k, label, done: k === 'form' ? !!e.form_token : !!String(e[k] || '').trim() }));
   const TIERS = [['Champion', 250], ['Contributor', 150], ['Engaged', 80], ['Observer', 30], ['Passive', 0]];
   const tierOf = p => TIERS.find(([, lo]) => p >= lo)[0];
@@ -107,6 +107,8 @@
     if (!n) return { n: 0, facts: [], breakdowns: [], questions: [] };
     const mem = regs.filter(r => r.bg.member), M = r => r.bg.member;
     const seg = count(mem.map(r => M(r).segment)), tier = count(mem.map(r => M(r).tier)), heard = count(regs.map(r => r.heard_from).filter(Boolean));
+    const cap = o => o.split(/\s+/).filter(Boolean).map(w => w === w.toLowerCase() || w === w.toUpperCase() ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w).join(' ');
+    const origin = count(regs.map(r => cap((r.origin || (M(r) ? (M(r).city || M(r).province || '') : '')).trim())).filter(Boolean));
     const company = count(regs.map(r => (r.company || M(r)?.company || '').trim()).filter(Boolean));
     const tc = Object.fromEntries(tier), dec = Object.fromEntries(count(regs.map(r => r.decision)));
     const facts = [`${n} pendaftar: ${mem.length} member KULA (${Math.round(mem.length / n * 100)}%) dan ${n - mem.length} non-member / belum tertaut.`];
@@ -118,6 +120,7 @@
     const ch = mem.filter(r => M(r).churn).length;
     if (ch) facts.push(`${ch} pendaftar tercatat sudah churn dari komunitas — perlu dicek sebelum di-approve.`);
     if (heard.length) facts.push(`Sumber informasi terbanyak: "${heard[0][0]}" (${heard[0][1]} orang).`);
+    if (origin.length) facts.push('Asal daerah terbanyak: ' + origin.slice(0, 3).map(([o, k]) => `${o} (${k})`).join(', ') + ` — dari ${origin.length} daerah berbeda.`);
     const dup = company.filter(([, k]) => k >= 2).slice(0, 3);
     if (dup.length) facts.push('Perusahaan dengan lebih dari satu pendaftar: ' + dup.map(([c, k]) => `${c} (${k})`).join(', ') + '.');
     facts.push(`Status review: ${dec.approved || 0} disetujui, ${dec.pending || 0} menunggu, ${dec.declined || 0} ditolak.`);
@@ -125,6 +128,7 @@
     const breakdowns = [bd('Status keanggotaan', [['Member KULA', mem.length], ['Non-member / belum tertaut', n - mem.length]])];
     if (seg.length) breakdowns.push(bd('Segmen (member)', seg));
     if (tier.length) breakdowns.push(bd('Tier saat ini (member)', tier));
+    if (origin.length) breakdowns.push(bd('Asal daerah', origin));
     if (heard.length) breakdowns.push(bd('Tahu event dari', heard));
     if (company.length) breakdowns.push(bd('Perusahaan', company));
     const keys = [...new Set(regs.flatMap(r => Object.keys(r.answers || {})))], questions = [];
@@ -162,10 +166,11 @@
   const COLS = { submitted_at: ['timestamp', 'waktu', 'submitted'], email: ['email', 'e-mail', 'surel'], phone: ['whatsapp', 'no wa', 'nomor wa', 'no. wa', 'phone', 'telepon', 'no hp', 'nomor hp', 'handphone'],
     name: ['full name', 'nama lengkap', 'your name', 'nama', 'name'], company: ['company', 'perusahaan', 'brand', 'instansi', 'organisasi', 'organization'],
     job_role: ['job role', 'jabatan', 'position', 'posisi', 'job title', 'role', 'pekerjaan'],
+    origin: ['berangkat dari', 'asal kota', 'asal daerah', 'domisili', 'kota', 'kabupaten', 'city', 'where are you from', 'daerah', 'location', 'lokasi'],
     heard_from: ['tahu event', 'tahu informasi', 'mengetahui', 'dari mana', 'where did you hear', 'how did you hear', 'how did you know', 'source', 'sumber info', 'referral', 'referensi'] };
   function mapColumns(header) {
     const h = header.map(x => x.trim().toLowerCase()), out = {}, used = new Set();
-    for (const f of ['submitted_at', 'email', 'phone', 'heard_from', 'company', 'job_role', 'name']) {
+    for (const f of ['submitted_at', 'email', 'phone', 'heard_from', 'origin', 'company', 'job_role', 'name']) {
       for (const nd of COLS[f]) { const i = h.findIndex((c, j) => c.includes(nd) && !used.has(j)); if (i >= 0) { out[f] = i; used.add(i); break; } }
     }
     return out;
@@ -174,7 +179,7 @@
     const em = normEmail(rec.email), ph = normPhone(rec.phone);
     if ((em && e.registrants.some(r => r.email === em)) || (ph && e.registrants.some(r => r.phone === ph))) return false;
     e.registrants.push({ reg_id: id(), event_id: e.event_id, ...link(rec.email, rec.phone, rec.name), name: rec.name || '', email: em || rec.email || '', phone: ph || rec.phone || '',
-      company: rec.company || '', job_role: rec.job_role || '', heard_from: rec.heard_from || '', answers: rec.answers || {}, source, submitted_at: rec.submitted_at || now().slice(0, 10),
+      company: rec.company || '', job_role: rec.job_role || '', origin: rec.origin || '', heard_from: rec.heard_from || '', answers: rec.answers || {}, source, submitted_at: rec.submitted_at || now().slice(0, 10),
       decision: 'pending', decided_by: null, decided_at: null, decision_note: '', attended: null, created_at: now() });
     return true;
   }

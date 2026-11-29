@@ -66,7 +66,7 @@
       const req = r => r ? ' <span class="req">*</span>' : '';
       const std = f.fields.map(x => x.options
         ? `<label class="fld"><span>${esc(x.label)}${req(x.required)}</span><select class="select" name="${x.key}"><option value="">Pilih…</option>${x.options.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`
-        : `<label class="fld"><span>${esc(x.label)}${req(x.required)}</span><input class="input" name="${x.key}" ${x.key === 'email' ? 'type="email" autocomplete="email"' : x.key === 'phone' ? 'type="tel" autocomplete="tel" placeholder="08…"' : x.key === 'name' ? 'autocomplete="name"' : ''} maxlength="200"></label>`).join('');
+        : `<label class="fld"><span>${esc(x.label)}${req(x.required)}</span><input class="input" name="${x.key}" ${x.key === 'email' ? 'type="email" autocomplete="email"' : x.key === 'phone' ? 'type="tel" autocomplete="tel" placeholder="08…"' : x.key === 'name' ? 'autocomplete="name"' : x.key === 'origin' ? 'placeholder="mis. Jakarta Selatan, Bandung, Surabaya"' : ''} maxlength="200"></label>`).join('');
       const qs = f.questions.map(q => {
         const lab = `<span>${esc(q.label)}${req(q.required)}</span>`;
         if (q.type === 'choice') return `<div class="fld">${lab}<div class="opts">${q.options.map(o => `<label class="opt"><input type="radio" name="q_${q.id}" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('')}</div></div>`;
