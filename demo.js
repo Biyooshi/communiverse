@@ -53,18 +53,19 @@
       catch (e) { return json({ error: 'Kata sandi salah.' }, 401); }
     }
     if (ep === 'logout' && method === 'POST') { ss.del(SKEY); bundle = null; try { localStorage.setItem('cv-mode', 'client'); } catch (e) { } return json({ ok: true }); }
+    // event management runs in this browser (demo-events.js, localStorage): writable in Admin mode, review-only as Client
+    if (window.DemoEvents?.isEventApi(ep)) {
+      const m = u.searchParams.get('mode') || 'client';
+      const r = await window.DemoEvents.call(ep, method, opts, { bundle, period: u.searchParams.get('period') || bundle?.default_period, canWrite: !!bundle && m === 'admin', actor: bundle ? 'admin' : 'demo' });
+      return r ? json(r.body, r.status) : json({ error: 'Tidak tersedia di demo.' }, 404);
+    }
     if (method !== 'GET') return json({ error: 'Demo bersifat hanya-baca: perubahan tidak disimpan.' }, 403);
     if (ep === 'me') return json({ user: bundle ? ADMIN_USER : CLIENT_USER, setup_required: false });
-    // event management (checklist, registrants, contributors) needs the live server: the demo shows it empty
-    const ROLES = ['MC', 'Speaker', 'Moderator', 'Host', 'Panelis', 'Narasumber', 'Fasilitator', 'Volunteer / Panitia'];
-    if (ep === 'app-events') return json({ events: [], template: {}, phases: [], roles: ROLES, formats: [], statuses: [], contrib_points: 20, can_write: false });
-    if (ep === 'event-options') return json({ events: [], roles: ROLES, contrib_points: 20, can_write: false });
-    if (ep.startsWith('app-events/')) return json({ error: 'Tidak tersedia di demo.' }, 404);
     const mode = u.searchParams.get('mode') || 'client';
     if (bundle && mode === 'admin') {
       const p = u.searchParams.get('period') || bundle.default_period;
       const d = bundle.data[`${ep}|admin|${p}`];
-      return d ? json(d) : json({ error: 'Tidak tersedia di demo.' }, 404);
+      return d ? json(window.DemoEvents ? window.DemoEvents.patch(ep, d, { bundle, period: p }) : d) : json({ error: 'Tidak tersedia di demo.' }, 404);
     }
     if (!/^[a-z]+$/.test(ep)) return json({ error: 'Tidak tersedia di tampilan Client.' }, 403);
     const r = await realFetch(`api/${ep}__${u.searchParams.get('period') || 'default'}.json`);
@@ -81,9 +82,9 @@
   const bar = document.querySelector('.top-actions');
   if (hasSession) {
     document.documentElement.classList.add('demo-admin');
-    bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Mode Admin demo: data asli, hanya-baca. Tutup tab atau Logout untuk keluar.">Demo v1 · Admin</span>');
+    bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Mode Admin demo: data asli. Event, checklist, pendaftar, dan kontributor yang dibuat di demo hanya tersimpan di browser ini. Tutup tab atau Logout untuk keluar.">Demo v1 · Admin</span>');
   } else {
-    bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Tampilan Client: nama dan kontak member dianonimkan.">Demo v1 · Client</span><button class="btn demo-login" id="demo-login" type="button">Masuk Admin</button>');
+    bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Tampilan Client: nama dan kontak member dianonimkan. Event yang dibuat di demo hanya tersimpan di browser ini.">Demo v1 · Client</span><button class="btn demo-login" id="demo-login" type="button">Masuk Admin</button>');
     document.getElementById('demo-login')?.addEventListener('click', () => {
       if (typeof window.showAuth !== 'function') return;
       window.showAuth({});
