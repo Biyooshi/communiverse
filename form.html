@@ -33,7 +33,7 @@
 </head>
 <body>
   <div class="fw">
-    <div class="fw-brand"><div class="brand-mark">C</div><div><div class="brand-name">Communiverse</div><div class="brand-sub">Pendaftaran event</div></div></div>
+    <div class="fw-brand"><div class="brand-mark">C</div><div><div class="brand-name">Communiverse</div><div class="brand-sub">Activity registration</div></div></div>
     <div id="fw"><div class="skeleton"></div></div>
   </div>
   <script src="demo-events.js"></script>
@@ -58,14 +58,14 @@
     const api = (opts) => fetch(`/api/public/form/${encodeURIComponent(token || 'x')}`, opts).then(async r => ({ status: r.status, data: await r.json() }));
     const fail = (t, p) => { root.innerHTML = `<div class="card fw-done"><h2>${esc(t)}</h2><p class="kpi-desc" style="margin-top:8px">${esc(p)}</p></div>`; };
     api().then(({ status, data: f }) => {
-      if (status !== 200) return fail('Form tidak ditemukan', 'Periksa kembali link pendaftaran yang kamu terima.');
+      if (status !== 200) return fail('Form not found', 'Periksa kembali link pendaftaran yang kamu terima.');
       document.title = `Daftar: ${f.name} · Communiverse`;
-      const head = `<div class="fw-head"><div style="font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;opacity:.85">Form pendaftaran</div><h1>${esc(f.name)}</h1>
-        <div class="meta">${[f.date && tgl(f.date), f.time, f.format, f.location, f.segment && f.segment !== 'Semua segmen' && `Segmen ${f.segment}`].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>${f.description ? `<p>${esc(f.description)}</p>` : ''}</div>`;
-      if (!f.open) { root.innerHTML = head + '<div class="card fw-done"><h2>Pendaftaran ditutup</h2><p class="kpi-desc" style="margin-top:8px">Terima kasih atas minatmu. Pantau info event berikutnya di grup Communiverse.</p></div>'; return; }
+      const head = `<div class="fw-head"><div style="font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;opacity:.85">Registration form</div><h1>${esc(f.name)}</h1>
+        <div class="meta">${[f.date && tgl(f.date), f.time, f.format, f.location, f.segment && f.segment !== 'Semua segmen' && `Segment ${f.segment}`].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>${f.description ? `<p>${esc(f.description)}</p>` : ''}</div>`;
+      if (!f.open) { root.innerHTML = head + '<div class="card fw-done"><h2>Registration closed</h2><p class="kpi-desc" style="margin-top:8px">Terima kasih atas minatmu. Pantau info event berikutnya di grup Communiverse.</p></div>'; return; }
       const req = r => r ? ' <span class="req">*</span>' : '';
       const std = f.fields.map(x => x.options
-        ? `<label class="fld"><span>${esc(x.label)}${req(x.required)}</span><select class="select" name="${x.key}"><option value="">Pilih…</option>${x.options.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`
+        ? `<label class="fld"><span>${esc(x.label)}${req(x.required)}</span><select class="select" name="${x.key}"><option value="">Select…</option>${x.options.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`
         : `<label class="fld"><span>${esc(x.label)}${req(x.required)}</span><input class="input" name="${x.key}" ${x.key === 'email' ? 'type="email" autocomplete="email"' : x.key === 'phone' ? 'type="tel" autocomplete="tel" placeholder="08…"' : x.key === 'name' ? 'autocomplete="name"' : x.key === 'origin' ? 'placeholder="mis. Jakarta Selatan, Bandung, Surabaya"' : ''} maxlength="200"></label>`).join('');
       const qs = f.questions.map(q => {
         const lab = `<span>${esc(q.label)}${req(q.required)}</span>`;
@@ -75,7 +75,7 @@
       }).join('');
       root.innerHTML = `${head}<form class="card" id="ff" novalidate><div class="fw-err" id="ferr" hidden></div>${std}${qs}
         <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
-        <button class="btn" type="submit">Kirim pendaftaran</button><p class="kpi-desc" style="margin-top:10px;text-align:center">Demo: isian hanya tersimpan di browser ini, tidak terkirim ke mana pun.</p></form>`;
+        <button class="btn" type="submit">Submit registration</button><p class="kpi-desc" style="margin-top:10px;text-align:center">Demo: isian hanya tersimpan di browser ini, tidak terkirim ke mana pun.</p></form>`;
       const form = document.getElementById('ff'), err = document.getElementById('ferr');
       form.onsubmit = async ev => {
         ev.preventDefault(); err.hidden = true;
@@ -87,11 +87,11 @@
         try {
           const { status, data } = await api({ method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cv': '1' }, body: JSON.stringify(body) });
           if (status !== 200) { err.textContent = data.error || 'Gagal mengirim. Coba lagi.'; err.hidden = false; scrollTo({ top: 0, behavior: 'smooth' }); return; }
-          root.innerHTML = head + `<div class="card fw-done"><div class="ok">✓</div><h2>Pendaftaran terkirim</h2><p class="kpi-desc" style="margin-top:8px">Terima kasih, ${esc(body.name.split(' ')[0])}! Tim Communiverse akan meninjau pendaftaranmu dan mengabari lewat WhatsApp atau email.</p></div>`;
+          root.innerHTML = head + `<div class="card fw-done"><div class="ok">✓</div><h2>Registration sent</h2><p class="kpi-desc" style="margin-top:8px">Terima kasih, ${esc(body.name.split(' ')[0])}! Tim Communiverse akan meninjau pendaftaranmu dan mengabari lewat WhatsApp atau email.</p></div>`;
           scrollTo({ top: 0 });
         } catch (e) { err.textContent = 'Koneksi bermasalah. Coba lagi.'; err.hidden = false; } finally { btn.disabled = false; }
       };
-    }).catch(() => fail('Form tidak bisa dimuat', 'Coba muat ulang halaman ini.'));
+    }).catch(() => fail('Form could not be loaded', 'Coba muat ulang halaman ini.'));
   })();
   </script>
 </body>

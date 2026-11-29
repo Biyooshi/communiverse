@@ -60,7 +60,10 @@ const S = { mode: store.get('cv-mode', 'admin'), period: store.get('cv-period', 
 // Every signed-in role sees the full data (names, profiles, analyses). Client accounts — and an admin previewing the
 // Client view — are read-only, except approving/declining event registrants. The server enforces the same rule.
 const admin = () => !window.CV_ANON;  // CV_ANON: public demo without the Admin bundle (anonymized snapshot)
-const canEdit = () => S.user?.role === 'admin' && S.mode === 'admin';
+// what the signed-in role may change (server: auth.CAPS). Previewing the Client view drops to what a client may do.
+const ROLE_LABEL = { owner: 'Owner', developer: 'Developer', community_manager: 'Community Manager', community_officer: 'Community Officer', event_officer: 'Event Officer', client: 'Client', admin: 'Admin (legacy)' };
+const can = cap => (S.mode === 'client' ? ['decide'] : (S.user?.caps || [])).includes(cap);
+const canEdit = () => can('activities');
 
 async function api(path, opts) {
   const url = `${path}${path.includes('?') ? '&' : '?'}mode=${S.mode}&period=${encodeURIComponent(S.period || '')}`;
@@ -72,10 +75,14 @@ async function api(path, opts) {
   if (!opts) S.cache.set(url, data);
   return data;
 }
+// "Full Name (Nickname)" everywhere a member is shown (owner feedback 29 Nov 2026); m.full keeps the plain name
+const cleanNick = (full, nick) => { const n = String(nick || '').trim(); return n && !['-', 'nan', 'none', '.'].includes(n.toLowerCase()) && n.toLowerCase() !== String(full || '').trim().toLowerCase() ? n : ''; };
+const fmtName = m => { const full = m?.full || m?.name || ''; const n = cleanNick(full, m?.nick); return n ? `${full} (${n})` : full; };
+function withNames(m) { if (!m || m._named) return m; m.full = m.full || m.name; m.name = fmtName(m); m._named = true; return m; }
 async function members() {
   if (!admin()) return [];
   if (!S.members) {
-    S.members = (await api('/api/members')).members;
+    S.members = (await api('/api/members')).members.map(withNames);
     S.byId = Object.fromEntries(S.members.map(m => [m.id, m]));
   }
   return S.members;
@@ -197,7 +204,7 @@ function ttHead(title, value, sub) {
 // ---------- shared components ----------
 const avatar = (m, cls = '') => `<span class="avatar ${cls} av-${segCls(m.segment)}">${esc(initials(m.name))}</span>`;
 const segChip = s => s ? `<span class="chip seg-${segCls(s)}"><span class="dot" style="background:currentColor"></span>${esc(s)}</span>` : '';
-const tierChip = t => t ? `<span class="chip tier tier-${t}">${t === 'Champion' ? icon('star', 'i') : ''}${esc(t)}</span>` : '<span class="chip tier-none">Tier belum dihitung</span>';
+const tierChip = t => t ? `<span class="chip tier tier-${t}">${t === 'Champion' ? icon('star', 'i') : ''}${esc(t)}</span>` : '<span class="chip tier-none">Tier not computed</span>';
 function sectionHead(title, desc, right = '') {
   return `<div class="section-head"><div><h2>${title}</h2>${desc ? `<p class="section-desc">${desc}</p>` : ''}</div>${right}</div>`;
 }
@@ -219,8 +226,8 @@ function avatarStack(list, max = 6) {
 function memberCard(m) {
   return `<a class="card click mcard" href="#/member/${m.id}">
     <div class="mcard-top">${avatar(m)}<div style="min-width:0"><div class="mcard-name">${esc(m.name)}</div><div class="mcard-role">${esc(m.role || '—')}${m.company ? ` · ${esc(m.company)}` : ''}</div></div></div>
-    <div class="chips">${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? '<span class="chip bad">Churn</span>' : ''}${m.contributor ? '<span class="chip good">Kontributor</span>' : ''}</div>
-    <div class="mcard-stats"><div class="mstat"><b>${m.score ?? '—'}</b><span>Skor</span></div><div class="mstat"><b>${m.events ?? '—'}</b><span>Event</span></div><div class="mstat"><b>${m.wa ?? '—'}</b><span>Pesan WA</span></div></div></a>`;
+    <div class="chips">${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? '<span class="chip bad">Churn</span>' : ''}${m.contributor ? '<span class="chip good">Contributor</span>' : ''}</div>
+    <div class="mcard-stats"><div class="mstat"><b>${m.score ?? '—'}</b><span>Skor</span></div><div class="mstat"><b>${m.events ?? '—'}</b><span>Activity</span></div><div class="mstat"><b>${m.wa ?? '—'}</b><span>Pesan WA</span></div></div></a>`;
 }
 function memberRow(m, right = '') {
   return `<a class="mrow" href="#/member/${m.id}">${avatar(m)}<div class="grow"><div class="mcard-name">${esc(m.name)}</div><div class="mcard-role">${esc(m.role || '—')}${m.company ? ` · ${esc(m.company)}` : ''}</div></div>${right || `<div style="text-align:right">${m.tier ? tierChip(m.tier) : segChip(m.segment)}${m.score != null ? `<div class="score num" style="margin-top:2px">${m.score}</div>` : ''}</div>`}</a>`;
@@ -353,49 +360,72 @@ document.addEventListener('click', () => TIP.classList.remove('show'));
 
 // ---------- navigation ----------
 const ROUTES = [
-  { id: 'overview', label: 'Ringkasan', icon: 'home', group: 'Analitik', client: true },
-  { id: 'members', label: 'Anggota', icon: 'users', group: 'Analitik' },
-  { id: 'activate', label: 'Perlu Diaktifkan', icon: 'rocket', group: 'Analitik' },
-  { id: 'tiers', label: 'Tier & Engagement', icon: 'layers', group: 'Analitik' },
-  { id: 'segments', label: 'Segmen', icon: 'pie', group: 'Analitik', client: true },
-  { id: 'conversations', label: 'Percakapan WhatsApp', icon: 'chat', group: 'Analitik' },
-  { id: 'events', label: 'Event', icon: 'calendar', group: 'Analitik', client: true },
-  { id: 'actions', label: 'Action Center', icon: 'check', group: 'Operasional' },
-  { id: 'data', label: 'Data & Sumber', icon: 'database', group: 'Operasional' },
-  { id: 'users', label: 'Pengguna', icon: 'user', group: 'Operasional' },
-  { id: 'method', label: 'Metodologi & Catatan', icon: 'book', group: 'Referensi', client: true },
+  { id: 'overview', label: 'Overview', icon: 'home', group: 'Analytics' },
+  { id: 'members', label: 'Members', icon: 'users', group: 'Analytics' },
+  { id: 'conversations', label: 'Topics', icon: 'chat', group: 'Analytics' },
+  { id: 'events', label: 'Activities', icon: 'calendar', group: 'Analytics' },
+  { id: 'actions', label: 'Action Center', icon: 'check', group: 'Operations' },
+  { id: 'data', label: 'Data & Sources', icon: 'database', group: 'Operations' },
+  { id: 'users', label: 'Users', icon: 'user', group: 'Operations' },
+  { id: 'method', label: 'Methodology & Notes', icon: 'book', group: 'Reference' },
 ];
+// the public GitHub Pages demo without the Admin bundle only has anonymized snapshots of these pages
+const PUBLIC_PAGES = ['overview', 'events', 'event', 'ev', 'method'];
+// old links keep working: pages that became sections
+const REDIRECTS = { segments: '#/members/segments', tiers: '#/members/tiers', activate: '#/actions/engagement' };
+// pages with many views: one section at a time, picked with buttons (owner feedback 29 Nov 2026)
+function sectionTabs(base, sections, active) {
+  return `<div class="sec-tabs" role="tablist">${sections.map(x => `<a class="sec-tab ${x.id === active ? 'on' : ''}" role="tab" href="#/${base}${x.id === sections[0].id ? '' : `/${x.id}`}">${x.icon ? icon(x.icon) : ''}${esc(x.label)}${x.count != null ? `<span class="count">${x.count}</span>` : ''}</a>`).join('')}</div>`;
+}
+async function sectionPage(view, base, title, sections, arg) {
+  const cur = sections.find(x => x.id === arg) || sections[0];
+  view.innerHTML = `${sectionTabs(base, sections, cur.id)}<div id="sec-body"></div>`;
+  await cur.fn($('#sec-body'));
+  setCrumbs(cur === sections[0] ? [[title, `#/${base}`]] : [[title, `#/${base}`], [cur.label, '']]);
+}
+async function pageMembersHub(view, arg) {
+  return sectionPage(view, 'members', 'Members', [
+    { id: 'directory', label: 'Directory', icon: 'users', fn: pageMembers },
+    { id: 'tiers', label: 'Tiers & Engagement', icon: 'layers', fn: pageTiers },
+    { id: 'segments', label: 'Segments', icon: 'pie', fn: pageSegments },
+  ], arg);
+}
 function parseHash() { const p = location.hash.replace(/^#\/?/, '').split('/'); return { page: p[0] || 'overview', arg: p[1] ? decodeURIComponent(p[1]) : null }; }
 function renderNav(active) {
   let html = '', grp = '';
-  for (const r of ROUTES.filter(r => r.id !== 'users' || S.user?.role === 'admin')) {
+  for (const r of ROUTES.filter(r => (r.id !== 'users' || can('users')) && (!window.CV_ANON || PUBLIC_PAGES.includes(r.id)))) {
     if (r.group !== grp) { grp = r.group; html += `<div class="nav-group">${grp}</div>`; }
-    const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev') && r.id === 'events');
-    const cnt = r.id === 'activate' ? S.noevCount : null;
+    const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev') && r.id === 'events');  // section pages share their parent's id
+    const cnt = null;
     html += `<a class="nav-item ${on ? 'active' : ''}" href="#/${r.id}">${icon(r.icon)}<span>${r.label}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`;
   }
-  if (admin()) html += `<div class="nav-group">Pintasan</div><div class="shortcut-grid">${SHORTCUTS.map((x, i) => `<button class="sc-btn" data-shortcut="${i}" data-tip="${esc(x.label)}" aria-label="${esc(x.label)}">${icon(x.icon)}</button>`).join('')}<button class="sc-btn" data-palette="1" data-tip="Cari member & pintasan (Ctrl+K)" aria-label="Cari">${icon('search')}</button></div>`;
+  if (admin()) html += `<div class="nav-group">Shortcuts</div><div class="shortcut-grid">${SHORTCUTS.map((x, i) => `<button class="sc-btn" data-shortcut="${i}" data-tip="${esc(x.label)}" aria-label="${esc(x.label)}">${icon(x.icon)}</button>`).join('')}<button class="sc-btn" data-palette="1" data-tip="Cari member & pintasan (Ctrl+K)" aria-label="Cari">${icon('search')}</button></div>`;
   $('#nav').innerHTML = html;
-  $('#sidebar-foot').innerHTML = `<div class="user-box"><span class="avatar sm" style="background:var(--brand)">${esc(initials(S.user?.display_name || S.user?.username || ''))}</span><div style="min-width:0;flex:1"><div class="mcard-name" style="font-size:13px">${esc(S.user?.display_name || '')}</div><div class="kpi-desc">${S.user?.role === 'admin' ? 'Admin' : 'Client'} · ${esc(S.user?.username || '')}</div></div><button class="icon-btn" id="logout-btn" data-tip="Keluar" aria-label="Keluar">${icon('out')}</button></div>
-    <div style="margin-top:10px">Versi ${esc(S.meta?.version || '')} · ${canEdit() ? 'tampilan Admin' : 'tampilan Client (hanya-baca)'}</div>`;
+  $('#sidebar-foot').innerHTML = `<div class="user-box"><span class="avatar sm" style="background:var(--brand)">${esc(initials(S.user?.display_name || S.user?.username || ''))}</span><div style="min-width:0;flex:1"><div class="mcard-name" style="font-size:13px">${esc(S.user?.display_name || '')}</div><div class="kpi-desc">${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')} · ${esc(S.user?.username || '')}</div></div><button class="icon-btn" id="logout-btn" data-tip="Keluar" aria-label="Keluar">${icon('out')}</button></div>
+    <div style="margin-top:10px">Versi ${esc(S.meta?.version || '')} · ${S.mode === 'client' ? 'Client view (read-only)' : `${esc(ROLE_LABEL[S.user?.role] || '')} view`}</div>`;
   $('#logout-btn').onclick = async () => { try { await api('/api/logout', { method: 'POST' }); } catch (e) {} location.hash = ''; location.reload(); };
 }
 function setCrumbs(parts) {
+  // Back: to the parent crumb on every sub-page (owner feedback 29 Nov 2026)
+  const back = $('#back-btn');
+  if (back) { const parent = parts.length > 1 ? parts[parts.length - 2][1] : null; back.hidden = !parent; back.onclick = () => { location.hash = parent; }; }
   $('#crumbs').innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p[0])}</b>` : `<a href="${p[1]}">${esc(p[0])}</a>${icon('right', 'i')}`).join('');
 }
 
 async function route() {
   const { page, arg } = parseHash();
+  if (REDIRECTS[page]) { location.replace(REDIRECTS[page]); return; }
   const r = ROUTES.find(x => x.id === page);
   closeDrawer(); POP.classList.remove('show'); popFor = null;
-  if (page === 'users' && S.user?.role !== 'admin') { location.hash = '#/overview'; return; }
+  if (page === 'users' && !can('users')) { location.hash = '#/overview'; return; }
+  if (window.CV_ANON && !PUBLIC_PAGES.includes(page)) { location.hash = '#/overview'; return; }
   renderNav(page);
   disposeCharts(); GROUPS = {};
   $('#sidebar').classList.remove('open');
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
-    const fn = { overview: pageOverview, members: pageMembers, activate: pageActivate, conversations: pageConversations, member: pageMember, tiers: pageTiers, segments: pageSegments, events: pageEvents, event: pageEvent, ev: pageAppEvent, actions: pageActions, data: pageData, users: pageUsers, method: pageMethod }[page] || pageOverview;
+    const fn = { overview: pageOverview, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     scrollTo({ top: 0 });
   } catch (err) {
@@ -444,7 +474,7 @@ async function pageOverview(view) {
   const evs = (await api('/api/events')).events;
   const K = known(ms);
   renderNav('overview');
-  setCrumbs([['Ringkasan', '#/overview']]);
+  setCrumbs([['Overview', '#/overview']]);
   const c = r.chs, delta = +(c.value - c.prev).toFixed(1);
   const d3 = r.dimensions.find(d => d.key === 'D3');
   const tiersTotal = r.tiers.reduce((s, t) => s + t.Marketing + t.HR + t['Business Owner'], 0);
@@ -457,7 +487,7 @@ async function pageOverview(view) {
   const IX = overviewInfo(r, o, K, ma, regNow, churnNow, tiersTotal, engagedPlus, ms, evs);
 
   view.innerHTML = `
-  ${pageHead(`Laporan ${esc(r.label)}`, 'Ringkasan Komunitas KULA', admin() ? `Kondisi komunitas KULA by Mekari periode ${esc(r.label)}: seberapa sehat, seberapa aktif, dan siapa saja yang perlu diperhatikan. Data dihitung hingga akhir bulan.` : `Kondisi komunitas KULA by Mekari periode ${esc(r.label)} yang dikelola Communiverse: kesehatan komunitas, pertumbuhan member, keterlibatan per segmen, dan performa event.`)}
+  ${pageHead(`Report · ${esc(r.label)}`, 'KULA Community Overview', admin() ? `Kondisi komunitas KULA by Mekari periode ${esc(r.label)}: seberapa sehat, seberapa aktif, dan siapa saja yang perlu diperhatikan. Data dihitung hingga akhir bulan.` : `Kondisi komunitas KULA by Mekari periode ${esc(r.label)} yang dikelola Communiverse: kesehatan komunitas, pertumbuhan member, keterlibatan per segmen, dan performa event.`)}
 
   <div class="hero">
     <div><div id="g-chs" style="height:230px"></div></div>
@@ -467,25 +497,25 @@ async function pageOverview(view) {
       <p class="lead" style="margin-top:6px">Skor 0–100 yang merangkum empat hal: <strong>partisipasi event, interaksi WhatsApp, retensi, dan keterlibatan berulang</strong>. Bulan ini: ${esc(c.desc)}.</p>
       <div class="grid g3" style="margin-top:18px">
         <div class="card flat" style="padding:14px 16px"><div class="kpi-desc card-i">Engagement Rate ${info('Engagement Rate', IX.er)}</div><div style="font-size:24px;font-weight:800" class="num has-pop" ${pop('Engagement Rate', `${r.er.value}%`, 'Member aktif yang pernah kirim pesan WA atau hadir event.', K.union, r.er.num)}>${r.er.value}%</div><div class="kpi-desc">${r.er.num} dari ${r.er.den} member aktif pernah aktif di WA atau event</div></div>
-        <div class="card flat" style="padding:14px 16px"><div class="kpi-desc card-i">Member aktif ${info('Member aktif', IX.active)}</div><div style="font-size:24px;font-weight:800" class="num has-pop" ${pop('Member aktif', fmt(r.segment_total.now), `Laporan memakai base ${r.segment_total.now} member aktif; database registrasi mencatat ${K.active.length} member eligible yang belum churn.`, K.active)}>${fmt(r.segment_total.now)}</div><div class="kpi-desc">Naik dari ${r.segment_total.prev} di ${esc(r.prev_label)}</div></div>
-        <div class="card flat" style="padding:14px 16px"><div class="kpi-desc card-i">Retensi ${info('Retensi', IX.ret)}</div><div style="font-size:24px;font-weight:800" class="num has-pop" ${pop('Tidak bertahan (churn)', `${K.churn.length} orang`, 'Retensi dihitung dari member yang tidak churn. Ini daftar yang keluar.', K.churn)}>${d3.value}%</div><div class="kpi-desc">${esc(d3.detail[0])}</div></div>
+        <div class="card flat" style="padding:14px 16px"><div class="kpi-desc card-i">Active members ${info('Member aktif', IX.active)}</div><div style="font-size:24px;font-weight:800" class="num has-pop" ${pop('Member aktif', fmt(r.segment_total.now), `Laporan memakai base ${r.segment_total.now} member aktif; database registrasi mencatat ${K.active.length} member eligible yang belum churn.`, K.active)}>${fmt(r.segment_total.now)}</div><div class="kpi-desc">Naik dari ${r.segment_total.prev} di ${esc(r.prev_label)}</div></div>
+        <div class="card flat" style="padding:14px 16px"><div class="kpi-desc card-i">Retention ${info('Retensi', IX.ret)}</div><div style="font-size:24px;font-weight:800" class="num has-pop" ${pop('Tidak bertahan (churn)', `${K.churn.length} orang`, 'Retensi dihitung dari member yang tidak churn. Ini daftar yang keluar.', K.churn)}>${d3.value}%</div><div class="kpi-desc">${esc(d3.detail[0])}</div></div>
       </div>
-      <a class="link" href="#/method" style="margin-top:14px">Cara skor ini dihitung ${icon('right')}</a>
+      <a class="link" href="#/method" style="margin-top:14px">How this score is calculated ${icon('right')}</a>
     </div>
   </div>
 
   <section class="section">
-    ${sectionHead(`Aktivitas ${BULAN_FULL[+period.slice(5) - 1]}`, 'Apa yang terjadi selama bulan ini saja.')}
+    ${sectionHead(`Activity in ${BULAN_FULL[+period.slice(5) - 1]}`, 'Apa yang terjadi selama bulan ini saja.')}
     <div class="grid g4">
-      ${kpi({ label: 'Member baru', info: info('Member baru', IX.month['Member baru']), value: ma['Member baru']?.value ?? '—', pop: pop('Registrasi eligible bulan ini', fmt(regNow.length), `Laporan mencatat ${ma['Member baru']?.value} member baru onboard; database mencatat ${regNow.length} registrasi eligible bulan ini.`, regNow), ico: 'users', color: 'var(--good)', desc: esc((ma['Member baru']?.detail || []).join(' · ')), extra: admin() && regNow.length ? `<div class="kpi-desc" style="margin-top:10px">${regNow.length} registrasi eligible bulan ini di database:</div>${avatarStack(regNow)}` : '' })}
+      ${kpi({ label: 'New members', info: info('Member baru', IX.month['Member baru']), value: ma['Member baru']?.value ?? '—', pop: pop('Registrasi eligible bulan ini', fmt(regNow.length), `Laporan mencatat ${ma['Member baru']?.value} member baru onboard; database mencatat ${regNow.length} registrasi eligible bulan ini.`, regNow), ico: 'users', color: 'var(--good)', desc: esc((ma['Member baru']?.detail || []).join(' · ')), extra: admin() && regNow.length ? `<div class="kpi-desc" style="margin-top:10px">${regNow.length} registrasi eligible bulan ini di database:</div>${avatarStack(regNow)}` : '' })}
       ${kpi({ label: 'Churn', info: info('Churn', IX.month['Churn']), value: ma['Churn']?.value ?? '—', pop: pop('Churn bulan ini', fmt(churnNow.length), 'Member yang keluar dari komunitas bulan ini.', churnNow, ma['Churn']?.value), ico: 'out', color: 'var(--bad)', desc: esc((ma['Churn']?.detail || []).join(' · ')), extra: avatarStack(churnNow) })}
-      ${kpi({ label: 'Member kirim pesan', info: info('Member kirim pesan', IX.month['Member kirim pesan']), value: ma['Member kirim pesan']?.value ?? '—', pop: pop('Member kirim pesan bulan ini', ma['Member kirim pesan']?.value, 'Pengirim pesan WhatsApp bulan ini.', [], ma['Member kirim pesan']?.value, 'Daftar pengirim per bulan baru tersedia setelah export chat WhatsApp diimpor ke Data & Sumber.'), ico: 'chat', desc: esc((ma['Member kirim pesan']?.detail || []).join(' · ')) })}
-      ${kpi({ label: 'Member hadir event', info: info('Member hadir event', IX.month['Member hadir event']), value: ma['Member hadir event']?.value ?? '—', pop: pop('Member hadir event bulan ini', ma['Member hadir event']?.value, 'Yang teridentifikasi: kontributor event bulan ini.', evs.filter(e => e.date.startsWith(period)).flatMap(eventPeople), ma['Member hadir event']?.value), ico: 'calendar', color: 'var(--warn)', desc: esc((ma['Member hadir event']?.detail || []).join(' · ')) })}
+      ${kpi({ label: 'Members messaging', info: info('Member kirim pesan', IX.month['Member kirim pesan']), value: ma['Member kirim pesan']?.value ?? '—', pop: pop('Member kirim pesan bulan ini', ma['Member kirim pesan']?.value, 'Pengirim pesan WhatsApp bulan ini.', [], ma['Member kirim pesan']?.value, 'Daftar pengirim per bulan baru tersedia setelah export chat WhatsApp diimpor ke Data & Sumber.'), ico: 'chat', desc: esc((ma['Member kirim pesan']?.detail || []).join(' · ')) })}
+      ${kpi({ label: 'Members attending activities', info: info('Member hadir event', IX.month['Member hadir event']), value: ma['Member hadir event']?.value ?? '—', pop: pop('Member hadir event bulan ini', ma['Member hadir event']?.value, 'Yang teridentifikasi: kontributor event bulan ini.', evs.filter(e => e.date.startsWith(period)).flatMap(eventPeople), ma['Member hadir event']?.value), ico: 'calendar', color: 'var(--warn)', desc: esc((ma['Member hadir event']?.detail || []).join(' · ')) })}
     </div>
   </section>
 
   <section class="section">
-    ${sectionHead('Empat Dimensi Kesehatan', 'Community Health Score adalah gabungan berbobot dari empat dimensi berikut. Semakin tinggi persentasenya, semakin sehat komunitas.', `<a class="link" href="#/method">Lihat rumus ${icon('right')}</a>`)}
+    ${sectionHead('Four Health Dimensions', 'Community Health Score adalah gabungan berbobot dari empat dimensi berikut. Semakin tinggi persentasenya, semakin sehat komunitas.', `<a class="link" href="#/method">Lihat rumus ${icon('right')}</a>`)}
     <div class="grid g4">${r.dimensions.map(d => `<div class="card dim-card">
       <div class="dim-top"><span class="dim-key">${d.key} · ${esc(DIM_TEXT[d.key]?.[0] || d.name)}</span>${info(`${d.key} · ${DIM_TEXT[d.key]?.[0] || d.name}`, IX.dim[d.key])}</div>
       <div class="dim-mid"><div class="dim-val num has-pop" style="color:${d.color}" ${dimPop(d, K)}>${d.value}%</div><span class="weight-chip">Bobot ${Math.round(d.weight * 100)}%</span></div>${bar(d.value, 100, d.color)}
@@ -493,49 +523,49 @@ async function pageOverview(view) {
   </section>
 
   <section class="section">
-    ${sectionHead('Distribusi Tier Member', `Tier menunjukkan tingkat komitmen member berdasarkan poin aktivitas. Tugas Communiverse adalah menggerakkan member dari Passive menuju Champion. Saat ini ${engagedPlus} member (${pct(engagedPlus, tiersTotal)}) sudah di tier Engaged ke atas.`, admin() ? `<a class="link" href="#/tiers">Detail tier ${icon('right')}</a>` : '')}
+    ${sectionHead('Member Tier Distribution', `Tier menunjukkan tingkat komitmen member berdasarkan poin aktivitas. Tugas Communiverse adalah menggerakkan member dari Passive menuju Champion. Saat ini ${engagedPlus} member (${pct(engagedPlus, tiersTotal)}) sudah di tier Engaged ke atas.`, admin() ? `<a class="link" href="#/tiers">Detail tier ${icon('right')}</a>` : '')}
     <div class="grid g-side">
-      <div class="card"><div class="card-head"><div><div class="card-title">Jumlah member per tier dan segmen</div><div class="card-sub">Total ${fmt(tiersTotal)} member aktif</div></div>${info('Distribusi tier', IX.tiers)}</div><div id="c-tiers" class="chart"></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Members per tier and segment</div><div class="card-sub">Total ${fmt(tiersTotal)} member aktif</div></div>${info('Distribusi tier', IX.tiers)}</div><div id="c-tiers" class="chart"></div>
         <div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
       <div class="card"><div class="card-head"><div><div class="card-title">Perubahan dibanding ${esc(r.prev_label)}</div><div class="card-sub">Selisih jumlah member di setiap tier</div></div>${info('Perubahan tier', IX.shift)}</div>
         ${r.tiers.map(t => { const now = t.Marketing + t.HR + t['Business Owner'], d = now - t.prev; return `<div class="mrow" style="cursor:default" ${pop(`Tier ${t.name}`, fmt(now), `${t.criteria} poin · ${esc(r.prev_label)}: ${t.prev}`, ms.filter(m => m.tier === t.name), now)}><div class="grow">${tierChip(t.name)}<div class="kpi-desc" style="margin-top:4px">${esc(t.criteria)} poin</div></div><div class="num" style="font-weight:700;color:var(--muted)">${t.prev} → <span style="color:var(--ink)">${now}</span></div><span class="delta ${d > 0 ? (t.name === 'Passive' ? 'down' : 'up') : d < 0 ? (t.name === 'Passive' ? 'up' : 'down') : 'flat'}" style="min-width:52px;justify-content:center">${d > 0 ? '+' : ''}${d}</span></div>`; }).join('')}
       </div>
     </div>
-    ${admin() ? `<h3 style="margin:24px 0 12px">Champion &amp; Contributor bulan ini</h3><div class="grid g4">${r.top_members.map(t => { const m = S.byId?.[t.id] || { id: t.id, name: t.name, segment: t.segment }; return t.id ? memberCard({ ...m, tier: t.tier, score: t.score, events: t.events, wa: t.wa }) : ''; }).join('')}</div>` : ''}
+    ${admin() ? `<h3 style="margin:24px 0 12px">Champions &amp; Contributors this month</h3><div class="grid g4">${r.top_members.map(t => { const m = S.byId?.[t.id] || { id: t.id, name: t.name, segment: t.segment }; return t.id ? memberCard({ ...m, tier: t.tier, score: t.score, events: t.events, wa: t.wa }) : ''; }).join('')}</div>` : ''}
   </section>
 
   ${o.history ? `<section class="section">
-    ${sectionHead(`Tren April–Oktober 2026 ${info('Tren bulanan', 'Angka diambil dari 7 deck Monthly Meeting (April–Oktober). Bulan yang slide-nya tidak diperbarui (salinan bulan sebelumnya) tidak digambar agar tren tidak menyesatkan; daftar lengkapnya ada di Metodologi &amp; Catatan.')}`, 'Perkembangan kesehatan dan jumlah member dari bulan ke bulan, sesuai laporan bulanan.')}
+    ${sectionHead(`Trend April–October 2026 ${info('Tren bulanan', 'Angka diambil dari 7 deck Monthly Meeting (April–Oktober). Bulan yang slide-nya tidak diperbarui (salinan bulan sebelumnya) tidak digambar agar tren tidak menyesatkan; daftar lengkapnya ada di Metodologi &amp; Catatan.')}`, 'Perkembangan kesehatan dan jumlah member dari bulan ke bulan, sesuai laporan bulanan.')}
     <div class="grid g2">
       <div class="card"><div class="card-head"><div><div class="card-title">Community Health Score</div><div class="card-sub">Skor per bulan (0–100)</div></div></div><div id="c-trend-chs" class="chart short"></div></div>
-      <div class="card"><div class="card-head"><div><div class="card-title">Jumlah member</div><div class="card-sub">Member existing dan pendaftar eligible per bulan</div></div></div><div id="c-trend-mem" class="chart short"></div><div class="legend"><span><i style="background:${T().brand}"></i>Existing member</span><span><i style="background:${T().tier[3]}"></i>Eligible</span></div></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Member count</div><div class="card-sub">Member existing dan pendaftar eligible per bulan</div></div></div><div id="c-trend-mem" class="chart short"></div><div class="legend"><span><i style="background:${T().brand}"></i>Existing member</span><span><i style="background:${T().tier[3]}"></i>Eligible</span></div></div>
     </div>
-    <div class="card" style="margin-top:16px"><div class="card-head"><div><div class="card-title">Komposisi tier per bulan</div><div class="card-sub">Persentase member di setiap tier</div></div></div><div id="c-trend-tier" class="chart"></div><div class="legend">${TIERS.map((x, i) => `<span><i style="background:${T().tier[i]}"></i>${x}</span>`).join('')}</div></div>
+    <div class="card" style="margin-top:16px"><div class="card-head"><div><div class="card-title">Tier composition per month</div><div class="card-sub">Persentase member di setiap tier</div></div></div><div id="c-trend-tier" class="chart"></div><div class="legend">${TIERS.map((x, i) => `<span><i style="background:${T().tier[i]}"></i>${x}</span>`).join('')}</div></div>
   </section>` : ''}
 
   <section class="section">
-    ${sectionHead('Pertumbuhan Member', admin() ? 'Jumlah pendaftar yang lolos seleksi (eligible) per bulan, berdasarkan tanggal registrasi di database.' : 'Jumlah member yang onboard per bulan, sesuai laporan bulanan.')}
+    ${sectionHead('Member Growth', admin() ? 'Jumlah pendaftar yang lolos seleksi (eligible) per bulan, berdasarkan tanggal registrasi di database.' : 'Jumlah member yang onboard per bulan, sesuai laporan bulanan.')}
     <div class="card"><div class="card-head"><div><div class="card-title">${admin() ? 'Registrasi eligible per bulan' : 'Member onboard per bulan'}</div><div class="card-sub">Dipisah per segmen</div></div>${info('Pertumbuhan member', IX.growth)}</div><div id="c-growth" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
-    ${o.targets ? `<h3 style="margin:24px 0 12px">Pencapaian target Juli–November</h3><div class="grid g4">${o.targets.items.map(x => { const p = x.actual / x.target * 100; return `<div class="card"><div class="kpi-label card-i">${icon('target')}${esc(x.name)}${info(x.name, IX.target(x))}</div><div class="kpi-value num has-pop" ${targetPop(x, ms, evs)}>${fmt(x.actual)}<small>/ ${fmt(x.target)}</small></div>${bar(p, 100, p >= 100 ? 'var(--good)' : 'var(--brand)')}<div class="meter-row"><span>${p >= 100 ? 'Target tercapai' : 'Menuju target'}</span><span>${Math.round(p)}%</span></div></div>`; }).join('')}</div><p class="kpi-desc" style="margin-top:8px">Sumber: PDF Monthly Meeting Oktober, halaman ${o.targets.page}.</p>` : ''}
+    ${o.targets ? `<h3 style="margin:24px 0 12px">Targets July–November</h3><div class="grid g4">${o.targets.items.map(x => { const p = x.actual / x.target * 100; return `<div class="card"><div class="kpi-label card-i">${icon('target')}${esc(x.name)}${info(x.name, IX.target(x))}</div><div class="kpi-value num has-pop" ${targetPop(x, ms, evs)}>${fmt(x.actual)}<small>/ ${fmt(x.target)}</small></div>${bar(p, 100, p >= 100 ? 'var(--good)' : 'var(--brand)')}<div class="meter-row"><span>${p >= 100 ? 'Target tercapai' : 'Menuju target'}</span><span>${Math.round(p)}%</span></div></div>`; }).join('')}</div><p class="kpi-desc" style="margin-top:8px">Sumber: PDF Monthly Meeting Oktober, halaman ${o.targets.page}.</p>` : ''}
   </section>
 
   <section class="section">
-    ${sectionHead('Kondisi per Segmen', 'KULA dikelola dalam tiga segmen profesional, masing-masing dengan Community Officer sendiri.', `<a class="link" href="#/segments">Bandingkan segmen ${icon('right')}</a>`)}
+    ${sectionHead('Segment Health', 'KULA dikelola dalam tiga segmen profesional, masing-masing dengan Community Officer sendiri.', `<a class="link" href="#/segments">Bandingkan segmen ${icon('right')}</a>`)}
     <div class="grid g3">${r.segments.map(s => segmentCard(s, ms)).join('')}</div>
   </section>
 
   <section class="section">
-    ${sectionHead(`Event ${esc(r.label)}`, 'Event yang diselenggarakan bulan ini dan tingkat kehadirannya.', `<a class="link" href="#/events">Semua event ${icon('right')}</a>`)}
+    ${sectionHead(`Activities · ${esc(r.label)}`, 'Event yang diselenggarakan bulan ini dan tingkat kehadirannya.', `<a class="link" href="#/events">Semua event ${icon('right')}</a>`)}
     <div class="grid g3">${evs.filter(e => e.date.startsWith(period)).map(eventCard).join('')}</div>
   </section>
 
   ${admin() ? `  <section class="section">
-    ${sectionHead(`Siapa yang Keluar dari Komunitas ${info('Churn', IX.churn)}`, `${o.churned.length} member tercatat churn sejak awal. Klik nama untuk melihat riwayat, tier terakhir, dan apakah sudah ditindaklanjuti.`)}
+    ${sectionHead(`Who Left the Community ${info('Churn', IX.churn)}`, `${o.churned.length} member tercatat churn sejak awal. Klik nama untuk melihat riwayat, tier terakhir, dan apakah sudah ditindaklanjuti.`)}
     <div class="card" style="padding:8px"><div class="grid g3" style="gap:0">${[...o.churned].sort((a, b) => b.date.localeCompare(a.date)).map(x => { const m = S.byId?.[x.id] || { id: x.id, name: x.name, segment: x.segment }; return x.id ? memberRow(m, `<div style="text-align:right"><span class="chip bad">${tgl(x.date)}</span><div class="kpi-desc" style="margin-top:3px">${esc(x.segment || '')}</div></div>`) : ''; }).join('')}</div></div>
   </section>` : ''}
 
   <section class="section">
-    ${sectionHead('Sumber Data Laporan Ini', '')}
+    ${sectionHead('Data Sources for This Report', '')}
     ${callout(`<strong>Dari mana angka-angka ini?</strong> Angka kesehatan, tier, dan event diambil dari laporan bulanan KULA (${esc(r.source)}). Daftar churn, kontributor, dan target berasal dari PDF Monthly Meeting Oktober. Profil member berasal dari database registrasi (Google Form, Eligibility = TRUE). Penjelasan lengkap definisi, rumus, dan catatan tim ada di halaman <a class="link" href="#/method">Metodologi &amp; Catatan</a>.`)}
   </section>`;
 
@@ -733,36 +763,36 @@ function dimChart(el, ms, d) {
 
 async function pageMembers(view) {
   const ms = await members();
-  setCrumbs([['Anggota', '#/members']]);
+  setCrumbs([['Members', '#/members']]);
   const active = ms.filter(m => !m.churn);
   const tiered = ms.filter(m => m.tier);
   const contrib = ms.filter(m => m.contributor);
   view.innerHTML = `
-  ${pageHead('Database member', 'Anggota KULA', 'Seluruh pendaftar yang lolos seleksi (Eligibility = TRUE). Arahkan kursor ke grafik untuk melihat siapa saja di setiap angka, lalu klik nama untuk membuka profilnya.')}
+  ${pageHead('Member database', 'KULA Members', 'Seluruh pendaftar yang lolos seleksi (Eligibility = TRUE). Arahkan kursor ke grafik untuk melihat siapa saja di setiap angka, lalu klik nama untuk membuka profilnya.')}
   <div class="grid g4">
-    ${kpi({ label: 'Member eligible', value: fmt(ms.length), pop: pop('Member eligible', fmt(ms.length), 'Semua pendaftar yang lolos seleksi.', ms), ico: 'users', desc: `${fmt(active.length)} belum tercatat churn`, extra: `<a class="link small" data-group="${group('Semua member eligible', '', ms)}" style="margin-top:10px">Lihat semua ${icon('right')}</a>` })}
-    ${kpi({ label: 'Tier sudah diketahui', value: fmt(tiered.length), pop: pop('Tier sudah diketahui', fmt(tiered.length), 'Disebut namanya di laporan bulanan, lengkap dengan skor.', tiered), ico: 'layers', desc: 'Disebut namanya di laporan bulanan. Sisanya menunggu data WA & absensi per orang.', extra: `<a class="link small" data-group="${group('Member dengan tier diketahui', '', tiered)}" style="margin-top:10px">Lihat daftar ${icon('right')}</a>` })}
-    ${kpi({ label: 'Pernah jadi kontributor', value: fmt(contrib.length), pop: pop('Pernah jadi kontributor', fmt(contrib.length), 'MC, speaker, atau moderator di event KULA.', contrib), ico: 'mic', color: 'var(--good)', desc: 'MC, speaker, atau moderator di event KULA', extra: avatarStack(contrib) })}
-    ${kpi({ label: 'Tercatat churn', value: fmt(ms.length - active.length), pop: pop('Tercatat churn', fmt(ms.length - active.length), 'Keluar dari komunitas.', ms.filter(m => m.churn)), ico: 'out', color: 'var(--bad)', desc: 'Keluar dari komunitas (daftar PDF Oktober)', extra: avatarStack(ms.filter(m => m.churn)) })}
+    ${kpi({ label: 'Eligible members', value: fmt(ms.length), pop: pop('Member eligible', fmt(ms.length), 'Semua pendaftar yang lolos seleksi.', ms), ico: 'users', desc: `${fmt(active.length)} belum tercatat churn`, extra: `<a class="link small" data-group="${group('Semua member eligible', '', ms)}" style="margin-top:10px">Lihat semua ${icon('right')}</a>` })}
+    ${kpi({ label: 'Tier known', value: fmt(tiered.length), pop: pop('Tier sudah diketahui', fmt(tiered.length), 'Disebut namanya di laporan bulanan, lengkap dengan skor.', tiered), ico: 'layers', desc: 'Disebut namanya di laporan bulanan. Sisanya menunggu data WA & absensi per orang.', extra: `<a class="link small" data-group="${group('Member dengan tier diketahui', '', tiered)}" style="margin-top:10px">Lihat daftar ${icon('right')}</a>` })}
+    ${kpi({ label: 'Ever a contributor', value: fmt(contrib.length), pop: pop('Pernah jadi kontributor', fmt(contrib.length), 'MC, speaker, atau moderator di event KULA.', contrib), ico: 'mic', color: 'var(--good)', desc: 'MC, speaker, atau moderator di event KULA', extra: avatarStack(contrib) })}
+    ${kpi({ label: 'Churned', value: fmt(ms.length - active.length), pop: pop('Tercatat churn', fmt(ms.length - active.length), 'Keluar dari komunitas.', ms.filter(m => m.churn)), ico: 'out', color: 'var(--bad)', desc: 'Keluar dari komunitas (daftar PDF Oktober)', extra: avatarStack(ms.filter(m => m.churn)) })}
   </div>
 
   <section class="section">
-    ${sectionHead('Komposisi Anggota', 'Siapa saja member KULA dilihat dari berbagai sisi. Setiap batang berisi daftar orang yang bisa dibuka.')}
+    ${sectionHead('Member Composition', 'Siapa saja member KULA dilihat dari berbagai sisi. Setiap batang berisi daftar orang yang bisa dibuka.')}
     <div class="grid g2">${DIMS.map((d, i) => `<div class="card"><div class="card-head"><div><div class="card-title">${d.title}</div><div class="card-sub">${d.sub}</div></div></div><div id="dim-${i}" class="chart"></div></div>`).join('')}</div>
   </section>
 
   <section class="section" id="list-sec">
-    ${sectionHead('Daftar Anggota', 'Cari dan saring member, lalu buka profilnya untuk melihat riwayat lengkap.')}
+    ${sectionHead('Member List', 'Cari dan saring member, lalu buka profilnya untuk melihat riwayat lengkap.')}
     <div class="toolbar">
       <input class="input search" id="mf-q" placeholder="Cari nama, email, nomor WA, perusahaan…" value="${esc(MF.q)}">
-      <div class="chips" id="mf-seg">${['', ...SEGMENTS].map(s => `<button class="filter-chip ${MF.seg === s ? 'on' : ''}" data-v="${s}">${s || 'Semua segmen'}</button>`).join('')}</div>
-      <select class="select" id="mf-tier"><option value="">Semua tier</option>${TIERS.map(x => `<option ${MF.tier === x ? 'selected' : ''}>${x}</option>`).join('')}<option value="none" ${MF.tier === 'none' ? 'selected' : ''}>Belum dihitung</option></select>
-      <select class="select" id="mf-status"><option value="">Semua status</option><option value="active" ${MF.status === 'active' ? 'selected' : ''}>Aktif</option><option value="churn" ${MF.status === 'churn' ? 'selected' : ''}>Churn</option><option value="contrib" ${MF.status === 'contrib' ? 'selected' : ''}>Kontributor</option></select>
-      <select class="select" id="mf-sort"><option value="score">Urut: skor tertinggi</option><option value="name" ${MF.sort === 'name' ? 'selected' : ''}>Urut: nama A–Z</option><option value="join" ${MF.sort === 'join' ? 'selected' : ''}>Urut: terbaru bergabung</option></select>
+      <select class="select" id="mf-seg">${['', ...SEGMENTS].map(x => `<option value="${x}" ${MF.seg === x ? 'selected' : ''}>${x || 'All segments'}</option>`).join('')}</select>
+      <select class="select" id="mf-tier"><option value="">All tiers</option>${TIERS.map(x => `<option ${MF.tier === x ? 'selected' : ''}>${x}</option>`).join('')}<option value="none" ${MF.tier === 'none' ? 'selected' : ''}>Not computed</option></select>
+      <select class="select" id="mf-status"><option value="">All statuses</option><option value="active" ${MF.status === 'active' ? 'selected' : ''}>Active</option><option value="churn" ${MF.status === 'churn' ? 'selected' : ''}>Churned</option><option value="contrib" ${MF.status === 'contrib' ? 'selected' : ''}>Contributor</option></select>
+      <select class="select" id="mf-sort"><option value="score">Sort: highest score</option><option value="name" ${MF.sort === 'name' ? 'selected' : ''}>Sort: name A–Z</option><option value="join" ${MF.sort === 'join' ? 'selected' : ''}>Sort: newest</option></select>
     </div>
     <div class="kpi-desc" id="mf-count" style="margin-bottom:12px"></div>
     <div class="grid g3" id="mf-list"></div>
-    <div style="text-align:center;margin-top:18px"><button class="btn ghost" id="mf-more">Tampilkan lebih banyak</button></div>
+    <div style="text-align:center;margin-top:18px"><button class="btn ghost" id="mf-more">Show more</button></div>
   </section>`;
   DIMS.forEach((d, i) => dimChart($(`#dim-${i}`), ms, d));
   const draw = () => {
@@ -777,7 +807,7 @@ async function pageMembers(view) {
   };
   draw();
   $('#mf-q').oninput = e => { MF.q = e.target.value; MF.limit = 24; draw(); };
-  $('#mf-seg').onclick = e => { const b = e.target.closest('button'); if (!b) return; MF.seg = b.dataset.v; $$('#mf-seg button').forEach(x => x.classList.toggle('on', x === b)); MF.limit = 24; draw(); };
+  $('#mf-seg').onchange = e => { MF.seg = e.target.value; MF.limit = 24; draw(); };
   $('#mf-tier').onchange = e => { MF.tier = e.target.value; MF.limit = 24; draw(); };
   $('#mf-status').onchange = e => { MF.status = e.target.value; MF.limit = 24; draw(); };
   $('#mf-sort').onchange = e => { MF.sort = e.target.value; draw(); };
@@ -791,7 +821,8 @@ async function pageMember(view, id) {
   await members();
   const d = await api(`/api/member/${id}`);
   const m = { ...d.member, ...(S.byId[id] || {}) }, pr = d.progress;
-  setCrumbs([['Anggota', '#/members'], [m.name, '']]);
+  d.similar.forEach(withNames);
+  setCrumbs([['Members', '#/members'], [m.name, '']]);
   const tenureEnd = m.churn ? new Date(m.churn) : new Date();
   const days = m.join ? Math.round((tenureEnd - new Date(m.join)) / 864e5) : null;
   const same = (field, value, label) => value && !['Kosong', 'Tidak valid (perlu cek)', 'Belum mengisi', 'Tidak dicatat'].includes(value)
@@ -811,36 +842,36 @@ async function pageMember(view, id) {
   <a class="link" href="#/members" style="margin-bottom:16px">${icon('back')} Semua anggota</a>
   <div class="hero hero-profile" style="margin-top:12px">
     <div style="display:flex;gap:20px;align-items:center;min-width:0">${avatar(m, 'lg')}<div style="min-width:0">
-      <div class="eyebrow">Profil member</div><h1>${esc(m.name)}</h1><div class="lead" style="margin-top:4px">${esc(m.role || '—')}${m.company ? ` · ${esc(m.company)}` : ''}${m.nick ? ` · dipanggil <strong>${esc(m.nick)}</strong>` : ''}</div>
-      <div class="chips" style="margin-top:12px">${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? `<span class="chip bad">Churn ${tgl(m.churn)}</span>` : '<span class="chip good">Aktif</span>'}${m.contributor ? '<span class="chip good">Kontributor</span>' : ''}${d.wa_status && d.wa_status.code !== 'di_grup' ? `<span class="chip ${d.wa_status.code === 'keluar_general' ? 'bad' : 'warn'}">${esc(d.wa_status.label)}</span>` : ''}${m.acq && m.acq !== 'Tidak dicatat' ? `<span class="chip">Direkrut dari ${esc(m.acq)}</span>` : ''}</div></div></div>
+      <div class="eyebrow">Member profile</div><h1>${esc(m.name)}</h1><div class="lead" style="margin-top:4px">${esc(m.role || '—')}${m.company ? ` · ${esc(m.company)}` : ''}${m.nick ? ` · dipanggil <strong>${esc(m.nick)}</strong>` : ''}</div>
+      <div class="chips" style="margin-top:12px">${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? `<span class="chip bad">Churn ${tgl(m.churn)}</span>` : '<span class="chip good">Active</span>'}${m.contributor ? '<span class="chip good">Contributor</span>' : ''}${d.wa_status && d.wa_status.code !== 'di_grup' ? `<span class="chip ${d.wa_status.code === 'keluar_general' ? 'bad' : 'warn'}">${esc(d.wa_status.label)}</span>` : ''}${m.acq && m.acq !== 'Tidak dicatat' ? `<span class="chip">Direkrut dari ${esc(m.acq)}</span>` : ''}</div></div></div>
     <div class="card">${progress}</div>
   </div>
 
   <div class="grid g4" style="margin-top:16px">
-    ${kpi({ label: 'Event dihadiri', value: m.events, ico: 'calendar', color: 'var(--good)', desc: `Kumulatif s/d ${tgl(d.points.cutoff)}${d.missed_events.length ? ` · ${d.missed_events.length} kali mendaftar tapi tidak hadir` : ''}` })}
-    ${kpi({ label: 'Pesan WhatsApp', value: m.wa, ico: 'chat', desc: `Kumulatif s/d ${tgl(d.points.cutoff)}${d.wa_last ? ` · terakhir ${tgl(d.wa_last)}` : ' · belum pernah kirim pesan'}` })}
+    ${kpi({ label: 'Activities attended', value: m.events, ico: 'calendar', color: 'var(--good)', desc: `Kumulatif s/d ${tgl(d.points.cutoff)}${d.missed_events.length ? ` · ${d.missed_events.length} kali mendaftar tapi tidak hadir` : ''}` })}
+    ${kpi({ label: 'WhatsApp messages', value: m.wa, ico: 'chat', desc: `Kumulatif s/d ${tgl(d.points.cutoff)}${d.wa_last ? ` · terakhir ${tgl(d.wa_last)}` : ' · belum pernah kirim pesan'}` })}
     ${kpi({ label: m.churn ? 'Lama bertahan' : 'Lama bergabung', value: days != null ? fmt(days) : '—', unit: days != null ? 'hari' : '', ico: 'heart', color: m.churn ? 'var(--bad)' : null, desc: m.join ? `Mendaftar ${tgl(m.join)}` : '' })}
-    ${kpi({ label: 'Pengalaman kerja', value: esc(lid(m.exp)), ico: 'star', color: 'var(--warn)', desc: esc(m.stage) })}
+    ${kpi({ label: 'Work experience', value: esc(lid(m.exp)), ico: 'star', color: 'var(--warn)', desc: esc(m.stage) })}
   </div>
 
-  <section class="section">${sectionHead('Poin &amp; Aktivitas', `Dihitung dari export WhatsApp dan absensi event, dengan aturan yang sama seperti laporan bulanan. Posisi per ${tgl(d.points.cutoff)}.`)}
+  <section class="section">${sectionHead('Points &amp; Activity', `Dihitung dari export WhatsApp dan absensi event, dengan aturan yang sama seperti laporan bulanan. Posisi per ${tgl(d.points.cutoff)}.`)}
     <div class="grid g3">
-      <div class="card"><div class="card-head"><div><div class="card-title">Rincian poin</div><div class="card-sub">20 poin per event + 20 poin per peran kontributor + 1 poin per pesan WA</div></div>${d.rank ? `<span class="chip tier">Peringkat #${d.rank.pos} dari ${d.rank.of}</span>` : ''}</div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Points breakdown</div><div class="card-sub">20 poin per event + 20 poin per peran kontributor + 1 poin per pesan WA</div></div>${d.rank ? `<span class="chip tier">Peringkat #${d.rank.pos} dari ${d.rank.of}</span>` : ''}</div>
         ${d.points.total ? `<div id="c-pts" style="height:90px"></div>` : `<div class="empty" style="padding:18px">${icon('info', 'i')}<p>Belum ada poin: tidak pernah mengirim pesan di grup dan tidak pernah tercatat hadir event.</p></div>`}
         <dl class="kv" style="grid-template-columns:1fr auto;margin-top:8px"><dt>${d.points.events} event × 20</dt><dd class="num">${d.points.event_points} poin</dd><dt>${d.points.wa} pesan WA × 1</dt><dd class="num">${d.points.wa_points} poin</dd>${d.points.contrib ? `<dt>${d.points.contrib} peran kontributor × ${d.points.contrib_each}</dt><dd class="num">${d.points.contrib_points} poin</dd>` : ''}<dt style="color:var(--ink);font-weight:800">Total</dt><dd class="num" style="font-weight:800">${d.points.total} poin</dd></dl>
         ${d.points_live && d.points_live.total !== d.points.total ? `<div style="margin-top:12px">${callout(`<strong>Poin terkini: ${fmt(d.points_live.total)} (${esc(d.points_live.tier)}).</strong> Sudah termasuk aktivitas yang dicatat setelah ${tgl(d.points.cutoff)}${d.points_live.contrib ? `, termasuk ${d.points_live.contrib} peran kontributor (+${d.points_live.contrib_points} poin)` : ''}.`, 'good', 'check')}</div>` : ''}
         ${d.snapshots.length ? `<div class="kpi-desc" style="margin-top:10px">Di laporan: ${d.snapshots.map(x => `${esc(x.label)} ${fmt(x.score)} (${esc(x.tier)})`).join(' · ')}</div>` : ''}</div>
-      <div class="card" style="grid-column:span 2"><div class="card-head"><div><div class="card-title">Perkembangan poin per bulan</div><div class="card-sub">Poin kumulatif (garis) dan aktivitas tiap bulan (batang). Garis putus-putus = batas tier.</div></div></div>
+      <div class="card" style="grid-column:span 2"><div class="card-head"><div><div class="card-title">Points per month</div><div class="card-sub">Poin kumulatif (garis) dan aktivitas tiap bulan (batang). Garis putus-putus = batas tier.</div></div></div>
         ${d.history.length ? `<div id="c-hist" style="height:230px"></div>` : '<div class="kpi-desc">Belum ada aktivitas tercatat.</div>'}</div>
     </div>
     <div class="grid g2" style="margin-top:16px">
-      <div class="card"><div class="card-head"><div><div class="card-title">Event yang dihadiri (${d.known_events.length})</div><div class="card-sub">Dari tab absensi Master Event</div></div></div>
-        ${d.contributions?.length ? `<div class="card-title" style="margin:4px 0 6px">Menjadi kontributor (${d.contributions.length})</div>${d.contributions.map(c => `<a class="mrow" href="#/${c.event_link}"><span class="kpi-ico" style="background:var(--brand-soft);color:var(--brand)">${icon('mic')}</span><div class="grow"><div style="font-weight:700">${esc(c.name)}</div><div class="kpi-desc">${tgl(c.date)} · ${esc(c.role)} · +${c.points} poin</div></div>${icon('right')}</a>`).join('')}<div class="card-title" style="margin:14px 0 6px">Event yang dihadiri</div>` : ''}
+      <div class="card"><div class="card-head"><div><div class="card-title">Activities attended (${d.known_events.length})</div><div class="card-sub">Dari tab absensi Master Event</div></div></div>
+        ${d.contributions?.length ? `<div class="card-title" style="margin:4px 0 6px">Contributor roles (${d.contributions.length})</div>${d.contributions.map(c => `<a class="mrow" href="#/${c.event_link}"><span class="kpi-ico" style="background:var(--brand-soft);color:var(--brand)">${icon('mic')}</span><div class="grow"><div style="font-weight:700">${esc(c.name)}</div><div class="kpi-desc">${tgl(c.date)} · ${esc(c.role)} · +${c.points} poin</div></div>${icon('right')}</a>`).join('')}<div class="card-title" style="margin:14px 0 6px">Activities attended</div>` : ''}
         ${d.known_events.length ? d.known_events.map(x => `<a class="mrow" href="${x.i != null ? `#/event/${x.i}` : '#/events'}"><span class="kpi-ico" style="background:var(--good-soft);color:var(--good)">${icon('check')}</span><div class="grow"><div style="font-weight:700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)} · ${esc(x.role)}</div></div>${icon('right')}</a>`).join('') : '<div class="kpi-desc">Belum pernah tercatat hadir di event.</div>'}</div>
-      <div class="card"><div class="card-head"><div><div class="card-title">Mendaftar tapi tidak hadir (${d.missed_events.length})</div><div class="card-sub">Kandidat untuk diingatkan di event berikutnya</div></div></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Registered but absent (${d.missed_events.length})</div><div class="card-sub">Kandidat untuk diingatkan di event berikutnya</div></div></div>
         ${d.missed_events.length ? d.missed_events.map(x => `<div class="mrow" style="cursor:default"><span class="kpi-ico" style="background:var(--bad-soft);color:var(--bad)">${icon('x')}</span><div class="grow"><div style="font-weight:700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)} · kolom kehadiran FALSE</div></div></div>`).join('') : '<div class="kpi-desc">Tidak ada.</div>'}
-        ${d.unknown_events.length ? `<div class="card-title" style="margin-top:16px">Status kehadiran kosong (${d.unknown_events.length})</div><div class="kpi-desc">Terdaftar, tetapi kolom kehadirannya kosong di sheet — tidak dianggap tidak hadir.</div>${d.unknown_events.map(x => `<div class="mrow" style="cursor:default"><span class="kpi-ico">${icon('info')}</span><div class="grow"><div style="font-weight:700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)}</div></div></div>`).join('')}` : ''}
-        ${d.feedback.length ? `<div class="card-title" style="margin-top:16px">Feedback yang pernah diisi (${d.feedback.length})</div>${d.feedback.map(f => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('star')}</span><div class="grow"><div style="font-weight:700">${esc(f.event)}</div><div class="kpi-desc">Rating ${f.overall}/5${f.enjoy ? ` · "${esc(f.enjoy.slice(0, 140))}"` : ''}</div></div></div>`).join('')}` : ''}</div>
+        ${d.unknown_events.length ? `<div class="card-title" style="margin-top:16px">Attendance not recorded (${d.unknown_events.length})</div><div class="kpi-desc">Terdaftar, tetapi kolom kehadirannya kosong di sheet — tidak dianggap tidak hadir.</div>${d.unknown_events.map(x => `<div class="mrow" style="cursor:default"><span class="kpi-ico">${icon('info')}</span><div class="grow"><div style="font-weight:700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)}</div></div></div>`).join('')}` : ''}
+        ${d.feedback.length ? `<div class="card-title" style="margin-top:16px">Feedback given (${d.feedback.length})</div>${d.feedback.map(f => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('star')}</span><div class="grow"><div style="font-weight:700">${esc(f.event)}</div><div class="kpi-desc">Rating ${f.overall}/5${f.enjoy ? ` · "${esc(f.enjoy.slice(0, 140))}"` : ''}</div></div></div>`).join('')}` : ''}</div>
     </div>
   </section>
 
@@ -852,8 +883,8 @@ async function pageMember(view, id) {
       <div class="card"><div class="card-head"><div><h2 style="font-size:17px">Tercatat di Metrik</h2><div class="card-sub">Angka komunitas yang ikut dibentuk oleh member ini</div></div></div>
         ${d.in_metrics.length ? d.in_metrics.map(x => `<a class="mrow" href="#/${x.link}"><span class="kpi-ico">${icon('trend')}</span><div class="grow"><div style="font-weight:700">${esc(x.label)}</div><div class="kpi-desc">${esc(x.detail)}</div></div>${icon('right')}</a>`).join('') : '<div class="kpi-desc">Belum masuk ke metrik mana pun yang punya data per orang.</div>'}</div>
       <div class="card"><div class="card-head"><div><h2 style="font-size:17px">Tindak Lanjut</h2><div class="card-sub">Rekomendasi aksi untuk member ini</div></div></div>
-        ${canEdit() ? `<div class="card flat acard" style="--p:var(--good);margin-bottom:10px"><div style="font-weight:700">Jadi kontributor di sebuah event?</div><div class="kpi-desc">Catat perannya (MC, speaker, moderator, dan lainnya). Setiap peran langsung menambah ${CONTRIB_PTS} poin, setara hadir 1 event.</div><button class="btn" id="mp-contrib">${icon('mic')} Catat sebagai kontributor</button></div>` : ''}
-        ${m.suggest ? `<div class="card flat acard" style="--p:var(--brand);margin-bottom:10px"><div class="chips"><span class="chip tier">Saran aktivasi</span><span class="chip">Prioritas ${esc(m.suggest.priority)}</span></div><div style="font-weight:700">${esc(m.suggest.action)}</div><div class="kpi-desc">${m.suggest.reasons.map(esc).join(' · ')}</div>${canEdit() ? `<button class="btn" data-activate="${m.id}">${icon('plus')} Tambahkan ke tindak lanjut</button>` : ''}</div>` : ''}
+        ${canEdit() ? `<div class="card flat acard" style="--p:var(--good);margin-bottom:10px"><div style="font-weight:700">Jadi kontributor di sebuah event?</div><div class="kpi-desc">Catat perannya (MC, speaker, moderator, dan lainnya). Setiap peran langsung menambah ${CONTRIB_PTS} poin, setara hadir 1 event.</div><button class="btn" id="mp-contrib">${icon('mic')} Record as contributor</button></div>` : ''}
+        ${m.suggest ? `<div class="card flat acard" style="--p:var(--brand);margin-bottom:10px"><div class="chips"><span class="chip tier">Activation idea</span><span class="chip">Prioritas ${esc(m.suggest.priority)}</span></div><div style="font-weight:700">${esc(m.suggest.action)}</div><div class="kpi-desc">${m.suggest.reasons.map(esc).join(' · ')}</div>${can('followup') ? `<button class="btn" data-activate="${m.id}">${icon('plus')} Add to follow-ups</button>` : ''}</div>` : ''}
         ${d.actions.length ? d.actions.map(a => actionEditor(a)).join('') : (m.suggest ? '' : '<div class="kpi-desc">Tidak ada aksi terbuka.</div>')}</div>
     </div>
   </div>
@@ -861,15 +892,15 @@ async function pageMember(view, id) {
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><div class="card-head"><div><h2 style="font-size:17px">Profil</h2><div class="card-sub">Klik nilai bergaris untuk melihat member lain yang sama</div></div></div>
       <dl class="kv">
-        <dt>Perusahaan</dt><dd>${esc(m.company || '—')}</dd><dt>Jabatan</dt><dd>${esc(m.role || '—')}</dd>
+        <dt>Company</dt><dd>${esc(m.company || '—')}</dd><dt>Job title</dt><dd>${esc(m.role || '—')}</dd>
         <dt>Email</dt><dd>${esc(d.email || '—')}</dd><dt>WhatsApp</dt><dd>${esc(d.phone || '—')}</dd>
         <dt>LinkedIn</dt><dd>${d.linkedin?.startsWith('http') ? `<a class="link" href="${esc(d.linkedin)}" target="_blank" rel="noopener">Buka profil</a>` : esc(d.linkedin || '—')}</dd>
-        <dt>Segmen</dt><dd>${same('segment', m.segment, 'segmen')}</dd><dt>Industri</dt><dd>${same('industry', m.industry, 'industri')}</dd>
-        <dt>Jenjang karier</dt><dd>${same('stage', m.stage, 'jenjang karier')}</dd><dt>Domisili</dt><dd>${esc(m.city || '')}${m.city ? ', ' : ''}${same('province', m.province, 'provinsi')}</dd>
-        <dt>Jumlah karyawan</dt><dd>${esc(d.employees || '—')}</dd><dt>Enterprise</dt><dd>${same('enterprise', m.enterprise, 'kategori')}</dd>
-        <dt>Pengguna Mekari</dt><dd>${same('mekari', m.mekari, 'status pengguna Mekari')}</dd><dt>Asal akuisisi</dt><dd>${same('acq', m.acq, 'asal akuisisi')}</dd>
-        <dt>Catatan tim</dt><dd>${esc(d.team_note || '—')}</dd>
-        <dt>Nama di WhatsApp</dt><dd>${Object.keys(d.contacts || {}).length ? Object.entries(d.contacts).map(([k, v]) => `${esc(k)} <span class="muted">· ${v} pesan</span>`).join('<br>') : '<span class="muted">Tidak pernah mengirim pesan</span>'}</dd>
+        <dt>Segment</dt><dd>${same('segment', m.segment, 'segmen')}</dd><dt>Industry</dt><dd>${same('industry', m.industry, 'industri')}</dd>
+        <dt>Career stage</dt><dd>${same('stage', m.stage, 'jenjang karier')}</dd><dt>Location</dt><dd>${esc(m.city || '')}${m.city ? ', ' : ''}${same('province', m.province, 'provinsi')}</dd>
+        <dt>Company size</dt><dd>${esc(d.employees || '—')}</dd><dt>Enterprise</dt><dd>${same('enterprise', m.enterprise, 'kategori')}</dd>
+        <dt>Mekari user</dt><dd>${same('mekari', m.mekari, 'status pengguna Mekari')}</dd><dt>Acquired via</dt><dd>${same('acq', m.acq, 'asal akuisisi')}</dd>
+        <dt>Team note</dt><dd>${esc(d.team_note || '—')}</dd>
+        <dt>WhatsApp name</dt><dd>${Object.keys(d.contacts || {}).length ? Object.entries(d.contacts).map(([k, v]) => `${esc(k)} <span class="muted">· ${v} pesan</span>`).join('<br>') : '<span class="muted">Tidak pernah mengirim pesan</span>'}</dd>
       </dl></div>
     <div class="card"><div class="card-head"><div><h2 style="font-size:17px">Motivasi &amp; Minat</h2><div class="card-sub">Jawaban member saat mendaftar</div></div></div>
       <div class="kpi-desc" style="margin-bottom:6px">Alasan bergabung</div><div class="chips">${m.motives.map(x => `<span class="chip" data-same='${esc(JSON.stringify(['motives', x]))}' data-label="alasan bergabung" style="cursor:pointer">${esc(lid(x))}</span>`).join('') || '—'}</div>
@@ -878,10 +909,10 @@ async function pageMember(view, id) {
       <div class="kpi-desc" style="margin:14px 0 4px">Direferensikan oleh</div><div>${esc(d.referral || '—')}</div></div>
   </div>
 
-  ${d.similar.length ? `<section class="section">${sectionHead('Member Serupa', `Segmen ${esc(m.segment)} dengan jenjang karier ${esc(m.stage)}.`)}<div class="grid g3">${d.similar.map(memberCard).join('')}</div></section>` : ''}
+  ${d.similar.length ? `<section class="section">${sectionHead('Similar Members', `Segmen ${esc(m.segment)} dengan jenjang karier ${esc(m.stage)}.`)}<div class="grid g3">${d.similar.map(memberCard).join('')}</div></section>` : ''}
 
-  <section class="section">${sectionHead('Sumber Data Profil Ini', 'Dari mana setiap informasi tentang member ini berasal, dan bagaimana namanya dicocokkan.')}
-    ${d.mentions.length ? table([{ t: 'Disebut sebagai' }, { t: 'Konteks' }, { t: 'Sumber' }, { t: 'Cara dicocokkan' }], d.mentions.map(x => [esc(x.name), esc({ tier: 'Tier bulanan', churn: 'Daftar churn', contributor: 'Kontributor event', top10_aug: 'Top 10 (Agustus)' }[x.kind] || x.kind), esc(`${x.source} · ${x.ref}`), x.weak ? `<span class="chip warn">${esc(x.method)}</span>` : esc(x.method)]))
+  <section class="section">${sectionHead('Data Sources for This Profile', 'Dari mana setiap informasi tentang member ini berasal, dan bagaimana namanya dicocokkan.')}
+    ${d.mentions.length ? table([{ t: 'Mentioned as' }, { t: 'Context' }, { t: 'Source' }, { t: 'Match method' }], d.mentions.map(x => [esc(x.name), esc({ tier: 'Tier bulanan', churn: 'Daftar churn', contributor: 'Kontributor event', top10_aug: 'Top 10 (Agustus)' }[x.kind] || x.kind), esc(`${x.source} · ${x.ref}`), x.weak ? `<span class="chip warn">${esc(x.method)}</span>` : esc(x.method)]))
       : callout('Profil ini hanya bersumber dari database registrasi. Nama member belum disebut di laporan bulanan atau PDF.')}
   </section>`;
   bindActionEditors(view);
@@ -907,7 +938,7 @@ async function pageMember(view, id) {
 function actionEditor(a) {}
 
 function actionEditor(a) {
-  if (!canEdit()) {
+  if (!can('followup')) {
     const pc0 = a.priority === 'Tinggi' ? 'var(--bad)' : a.priority === 'Sedang' ? 'var(--warn)' : 'var(--muted)';
     return `<div class="card flat acard" style="--p:${pc0};margin-bottom:10px"><div class="chips"><span class="chip">${esc(a.action_type)}</span><span class="chip" style="color:${pc0}">Prioritas ${esc(a.priority)}</span><span class="chip">${esc(a.status)}</span></div>
       <div style="font-weight:700">${esc(a.title)}</div><div class="kpi-desc">${esc(a.reason)}</div>${a.owner ? `<div class="kpi-desc">PIC: ${esc(a.owner)}</div>` : ''}${a.note ? `<div class="kpi-desc">Catatan: ${esc(a.note)}</div>` : ''}</div>`;
@@ -917,7 +948,7 @@ function actionEditor(a) {
     <div class="chips"><span class="chip">${esc(a.action_type)}</span><span class="chip" style="color:${pc}">Prioritas ${esc(a.priority)}</span></div>
     <div style="font-weight:700">${esc(a.title)}</div><div class="kpi-desc">${esc(a.reason)}</div>
     <div class="row"><select class="select a-status">${['Baru', 'Dijadwalkan', 'Dihubungi', 'Selesai', 'Dibatalkan'].map(s => `<option ${a.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
-      <input class="input a-owner" placeholder="PIC" value="${esc(a.owner || '')}" style="width:130px"><button class="btn a-save">Simpan</button></div>
+      <input class="input a-owner" placeholder="PIC" value="${esc(a.owner || '')}" style="width:130px"><button class="btn a-save">Save</button></div>
     <textarea class="input a-note" placeholder="Catatan tindak lanjut…">${esc(a.note || '')}</textarea></div>`;
 }
 function bindActionEditors(root) {
@@ -947,27 +978,27 @@ async function pageTiers(view) {
     <div class="grid g3">${r.er_breakdown.map(x => kpi({ label: x.label, value: esc(x.value), pop: pop(x.label, esc(x.value), esc(x.detail[0]), ER_PEOPLE[x.label] || [], +(x.detail[0].match(/\d[\d,]*/)?.[0] || '0').replace?.(',', '') || undefined), ico: x.label.startsWith('WhatsApp') ? 'chat' : x.label.startsWith('Event') ? 'calendar' : 'heart', desc: `${esc(ER_TEXT[x.label] || '')}<br>${esc(x.detail.join(' · '))}` })).join('')}</div>
   </section>
   <section class="section">
-    ${sectionHead('Sistem Tier', 'Setiap aktivitas dikonversi menjadi poin: 1 poin per pesan WhatsApp, 20 poin per event yang benar-benar dihadiri, dan 20 poin per peran kontributor (MC, speaker, moderator, dll.). Total poin menentukan tier.')}
+    ${sectionHead('Tier System', 'Setiap aktivitas dikonversi menjadi poin: 1 poin per pesan WhatsApp, 20 poin per event yang benar-benar dihadiri, dan 20 poin per peran kontributor (MC, speaker, moderator, dll.). Total poin menentukan tier.')}
     <div class="grid g-side">
-      <div class="card"><div class="card-head"><div><div class="card-title">Jumlah member per tier</div><div class="card-sub">${fmt(total)} member aktif</div></div></div><div id="c-tiers" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
-      <div class="card"><div class="card-head"><div class="card-title">Kriteria tier</div></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Members per tier</div><div class="card-sub">${fmt(total)} member aktif</div></div></div><div id="c-tiers" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
+      <div class="card"><div class="card-head"><div class="card-title">Tier criteria</div></div>
         ${r.tiers.map(t => { const n = t.Marketing + t.HR + t['Business Owner']; const known = ms.filter(m => m.tier === t.name); return `<div class="mrow" ${pop(`Tier ${t.name}`, fmt(n), `${t.criteria} poin · ${pct(n, total)} member aktif`, known, n)} data-group="${group(`Tier ${t.name}`, `${n} member di tier ini; ${known.length} sudah teridentifikasi namanya.`, known)}"><div class="grow">${tierChip(t.name)}<div class="kpi-desc" style="margin-top:4px">${esc(t.criteria)} poin · ${pct(n, total)} member</div></div><div class="num" style="font-size:20px;font-weight:800">${n}</div></div>`; }).join('')}
       </div>
     </div>
   </section>
   <section class="section">
-    ${sectionHead('Siap Naik ke Contributor', 'Member Engaged dengan skor tertinggi. Ajak mereka menjadi speaker, MC, atau host diskusi untuk naik ke Contributor (150 poin).')}
+    ${sectionHead('Ready for Contributor', 'Member Engaged dengan skor tertinggi. Ajak mereka menjadi speaker, MC, atau host diskusi untuk naik ke Contributor (150 poin).')}
     <div class="grid g3">${ms.filter(m => !m.churn && m.tier === 'Engaged').sort(byScore).slice(0, 9).map(m => nearCard({ ...m, id: m.id }, 150, 80)).join('')}</div>
   </section>
   <section class="section">
-    ${sectionHead('Siap Naik ke Engaged', 'Observer dengan 60 poin atau lebih di setiap segmen. Satu kali hadir event (+20 poin) sudah cukup membuat mereka naik tier.')}
+    ${sectionHead('Ready for Engaged', 'Observer dengan 60 poin atau lebih di setiap segmen. Satu kali hadir event (+20 poin) sudah cukup membuat mereka naik tier.')}
     <div class="grid g3">${SEGMENTS.map(seg => `<div class="card segcard" style="--c:${T().seg[seg]}"><div class="card-head"><div class="card-title">${seg}</div><span class="chip">${ms.filter(m => !m.churn && m.segment === seg && m.tier === 'Observer' && m.score >= 60).length} kandidat</span></div>${ms.filter(m => !m.churn && m.segment === seg && m.tier === 'Observer' && m.score >= 60).sort(byScore).map(m => nearRow(m, 80, 30)).join('') || '<div class="kpi-desc">Tidak ada Observer dengan 60 poin atau lebih.</div>'}</div>`).join('')}</div>
   </section>
   <section class="section">
-    ${sectionHead('Champion &amp; Contributor', 'Member dengan kontribusi tertinggi bulan ini.')}
+    ${sectionHead('Champions &amp; Contributors', 'Member dengan kontribusi tertinggi bulan ini.')}
     <div class="grid g4">${r.top_members.filter(t => t.id).map(t => memberCard({ ...(S.byId[t.id] || {}), id: t.id, name: t.name, segment: t.segment, tier: t.tier, score: t.score, events: t.events, wa: t.wa })).join('')}</div>
   </section>
-  <section class="section">${sectionHead('Catatan Analis', 'Interpretasi dari laporan bulanan.')}
+  <section class="section">${sectionHead('Analyst Notes', 'Interpretasi dari laporan bulanan.')}
     ${callout(r.tier_note_html)}<div style="height:10px"></div>${callout(r.candidate_note_html, 'warn')}</section>`;
   tierChart($('#c-tiers'), r, ms);
 }
@@ -990,20 +1021,20 @@ async function pageSegments(view) {
   const o = await api('/api/overview'); const r = o.report;
   S.report = r;
   const ms = await members();
-  setCrumbs([['Segmen', '#/segments']]);
+  setCrumbs([['Segments', '#/segments']]);
   const metrics = [['event_pct', 'Pernah hadir event'], ['wa_pct', 'Pernah kirim pesan'], ['engaged_pct', 'Engaged ke atas'], ['silent_pct', 'Silent (belum aktif)']];
   view.innerHTML = `
   ${pageHead(`Laporan ${esc(r.label)}`, 'Perbandingan Segmen', 'Marketing, HR, dan Business Owner dikelola oleh Community Officer yang berbeda. Halaman ini membandingkan keterlibatan ketiganya agar strategi tiap segmen bisa disesuaikan.')}
   <div class="grid g3">${r.segments.map(s => segmentCard(s, ms)).join('')}</div>
   <section class="section">
-    ${sectionHead('Keterlibatan per Segmen', 'Persentase dari member aktif di masing-masing segmen (kumulatif).')}
+    ${sectionHead('Engagement by Segment', 'Persentase dari member aktif di masing-masing segmen (kumulatif).')}
     <div class="card"><div id="c-seg" class="chart tall"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
   </section>
-  ${o.mekari_users ? `<section class="section">${sectionHead('Profil Bisnis per Segmen', 'Seberapa dekat member dengan ekosistem Mekari. Sumber: PDF Monthly Meeting Oktober.')}
-    <div class="grid g2"><div class="card"><div class="card-head"><div><div class="card-title">Pengguna produk Mekari</div><div class="card-sub">Jumlah member dan penambahan bulan ini</div></div></div><div id="c-mekari" class="chart short"></div></div>
+  ${o.mekari_users ? `<section class="section">${sectionHead('Business Profile by Segment', 'Seberapa dekat member dengan ekosistem Mekari. Sumber: PDF Monthly Meeting Oktober.')}
+    <div class="grid g2"><div class="card"><div class="card-head"><div><div class="card-title">Mekari product users</div><div class="card-sub">Jumlah member dan penambahan bulan ini</div></div></div><div id="c-mekari" class="chart short"></div></div>
     <div class="card"><div class="card-head"><div><div class="card-title">Enterprise / C-level</div><div class="card-sub">Member dari perusahaan enterprise atau jabatan C-level</div></div></div><div id="c-ent" class="chart short"></div></div></div></section>` : ''}
   ${segmentIndicators(ms, r)}
-  <section class="section">${sectionHead('Catatan', '')}${callout(esc(r.segment_note))}</section>`;
+  <section class="section">${sectionHead('Notes', '')}${callout(esc(r.segment_note))}</section>`;
   bindSegmentIndicators(ms, r);
   const t = T();
   const peopleFor = (metric, seg) => { const K = known(ms, seg); return { event_pct: K.ev1, wa_pct: K.wa, engaged_pct: K.engaged, silent_pct: [] }[metric]; };
@@ -1047,34 +1078,34 @@ async function pageEvents(view) {
   const ev = await api('/api/events');
   const o = await api('/api/overview');
   const AE = await api('/api/app-events');
-  setCrumbs([['Event', '#/events']]);
+  setCrumbs([['Activities', '#/events']]);
   const E = ev.events;
   S.eventsAll = E;
-  const addBtn = AE.can_write ? `<button class="btn" id="ev-add">${icon('plus')} Tambah event</button>` : '';
-  const managed = `<section class="section" style="margin-top:0">${sectionHead('Event yang Dikelola di Aplikasi', 'Event baru beserta checklist persiapan, pendaftar (approve / decline), dan kontributornya. Klik kartu untuk membuka detail.', '')}
+  const addBtn = AE.can_write ? `<button class="btn" id="ev-add">${icon('plus')} Add activity</button>` : '';
+  const managed = `<section class="section" style="margin-top:0">${sectionHead('Activities Managed in the App', 'Event baru beserta checklist persiapan, pendaftar (approve / decline), dan kontributornya. Klik kartu untuk membuka detail.', '')}
     ${AE.events.length ? `<div class="grid g3">${AE.events.map(appEventCard).join('')}</div>` : empty('Belum ada event yang dikelola di aplikasi', AE.can_write ? 'Klik <b>Tambah event</b> untuk membuat event baru lengkap dengan checklist persiapannya.' : 'Tim Communiverse belum menambahkan event baru.', 'calendar')}</section>`;
   const bindAdd = () => { const b = $('#ev-add'); if (b) b.onclick = () => openEventModal(AE); };
-  if (!E.length) { view.innerHTML = pageHead('Event', 'Event KULA', '', addBtn) + managed; bindAdd(); return; }
+  if (!E.length) { view.innerHTML = pageHead('Activities', 'KULA Activities', '', addBtn) + managed; bindAdd(); return; }
   const reg = E.reduce((s, e) => s + e.reg, 0), att = E.reduce((s, e) => s + e.att, 0);
   const fb = E.filter(e => e.feedback);
   view.innerHTML = `
-  ${pageHead('Rekap kumulatif', 'Event KULA', `${E.length} event sejak ${tgl(E[0].date)}. Lihat tingkat kehadiran setiap event dan buka detailnya untuk melihat kontributor, feedback, dan peserta.`, addBtn)}
+  ${pageHead('Cumulative', 'KULA Activities', `${E.length} event sejak ${tgl(E[0].date)}. Lihat tingkat kehadiran setiap event dan buka detailnya untuk melihat kontributor, feedback, dan peserta.`, addBtn)}
   ${managed}
   <h2 class="sub-title">Rekap event dari laporan bulanan</h2>
   <div class="grid g4">
-    ${kpi({ label: 'Total event', value: E.length, ico: 'calendar', desc: `${tgl(E[0].date)} – ${tgl(E[E.length - 1].date)}` })}
-    ${kpi({ label: 'Total pendaftar', value: fmt(reg), ico: 'users', desc: `Rata-rata ${Math.round(reg / E.length)} per event` })}
-    ${kpi({ label: 'Total hadir', value: fmt(att), ico: 'check', color: 'var(--good)', desc: `${fmt(reg - att)} pendaftaran tidak hadir` })}
-    ${kpi({ label: 'Tingkat kehadiran', value: pct(att, reg), ico: 'target', color: 'var(--warn)', desc: 'Hadir dibagi pendaftar, seluruh event' })}
+    ${kpi({ label: 'Total activities', value: E.length, ico: 'calendar', desc: `${tgl(E[0].date)} – ${tgl(E[E.length - 1].date)}` })}
+    ${kpi({ label: 'Total registrants', value: fmt(reg), ico: 'users', desc: `Rata-rata ${Math.round(reg / E.length)} per event` })}
+    ${kpi({ label: 'Total attended', value: fmt(att), ico: 'check', color: 'var(--good)', desc: `${fmt(reg - att)} pendaftaran tidak hadir` })}
+    ${kpi({ label: 'Attendance rate', value: pct(att, reg), ico: 'target', color: 'var(--warn)', desc: 'Hadir dibagi pendaftar, seluruh event' })}
   </div>
-  <section class="section">${sectionHead('Pendaftar vs Kehadiran', 'Setiap pasang batang adalah satu event, diurutkan berdasarkan tanggal.')}
+  <section class="section">${sectionHead('Registrants vs Attendance', 'Setiap pasang batang adalah satu event, diurutkan berdasarkan tanggal.')}
     <div class="card"><div id="c-ev" class="chart tall"></div><div class="legend"><span><i style="background:${T().tier[3]}"></i>Pendaftar</span><span><i style="background:${T().brand}"></i>Hadir</span></div></div></section>
-  <section class="section">${sectionHead('Tingkat Kehadiran per Event', 'Persentase pendaftar yang benar-benar hadir.')}
+  <section class="section">${sectionHead('Attendance Rate per Activity', 'Persentase pendaftar yang benar-benar hadir.')}
     <div class="card"><div id="c-sr" class="chart short"></div></div></section>
-  ${fb.length ? `<section class="section">${sectionHead('Feedback Peserta', 'Rata-rata penilaian peserta (skala 1–5) untuk event bulan ini.')}<div class="card"><div id="c-fb" class="chart"></div><div class="legend">${fb.map((e, i) => `<span><i style="background:${['var(--seg-mkt)', 'var(--seg-hr)', 'var(--seg-bo)'][i % 3]}"></i>${esc(e.name)} (${e.feedback.n} responden)</span>`).join('')}</div></div><p class="kpi-desc" style="margin-top:8px">${esc(ev.feedback_note)}</p></section>` : ''}
-  ${admin() && ev.later?.length ? `<section class="section">${sectionHead('Event Setelah Periode Laporan', 'Pendaftaran yang sudah masuk di sheet Master Event untuk event November–Desember. Belum masuk hitungan poin periode ini.')}<div class="grid g3">${ev.later.map(x => { const ms = x.registrants.filter(r => r.id).map(r => S.byId[r.id]).filter(Boolean); return `<div class="card"><div class="card-head"><div><div class="card-title">${esc(x.name)}</div><div class="card-sub">${tgl(x.date)}</div></div><span class="kpi-ico">${icon('calendar')}</span></div><div style="font-size:22px;font-weight:800" class="num has-pop" ${pop(x.name, `${x.rows} pendaftar`, 'Member yang sudah mendaftar.', ms)}>${x.rows} <small class="muted" style="font-size:13px">pendaftar</small></div><div class="kpi-desc">${ms.length} di antaranya member KULA</div></div>`; }).join('')}</div></section>` : ''}
-  <section class="section">${sectionHead('Semua Event', 'Diurutkan dari yang terbaru.')}<div class="grid g3">${[...E].reverse().map(eventCard).join('')}</div></section>
-  <section class="section">${sectionHead('Catatan', '')}${callout(esc(ev.event_note))}<div style="height:10px"></div>${callout(ev.interest_note_html, 'warn')}</section>`;
+  ${fb.length ? `<section class="section">${sectionHead('Participant Feedback', 'Rata-rata penilaian peserta (skala 1–5) untuk event bulan ini.')}<div class="card"><div id="c-fb" class="chart"></div><div class="legend">${fb.map((e, i) => `<span><i style="background:${['var(--seg-mkt)', 'var(--seg-hr)', 'var(--seg-bo)'][i % 3]}"></i>${esc(e.name)} (${e.feedback.n} responden)</span>`).join('')}</div></div><p class="kpi-desc" style="margin-top:8px">${esc(ev.feedback_note)}</p></section>` : ''}
+  ${admin() && ev.later?.length ? `<section class="section">${sectionHead('Activities After the Report Period', 'Pendaftaran yang sudah masuk di sheet Master Event untuk event November–Desember. Belum masuk hitungan poin periode ini.')}<div class="grid g3">${ev.later.map(x => { const ms = x.registrants.filter(r => r.id).map(r => S.byId[r.id]).filter(Boolean); return `<div class="card"><div class="card-head"><div><div class="card-title">${esc(x.name)}</div><div class="card-sub">${tgl(x.date)}</div></div><span class="kpi-ico">${icon('calendar')}</span></div><div style="font-size:22px;font-weight:800" class="num has-pop" ${pop(x.name, `${x.rows} pendaftar`, 'Member yang sudah mendaftar.', ms)}>${x.rows} <small class="muted" style="font-size:13px">pendaftar</small></div><div class="kpi-desc">${ms.length} di antaranya member KULA</div></div>`; }).join('')}</div></section>` : ''}
+  <section class="section">${sectionHead('All Activities', 'Diurutkan dari yang terbaru.')}<div class="grid g3">${[...E].reverse().map(eventCard).join('')}</div></section>
+  <section class="section">${sectionHead('Notes', '')}${callout(esc(ev.event_note))}<div style="height:10px"></div>${callout(ev.interest_note_html, 'warn')}</section>`;
   bindAdd();
   const t = T();
   const labels = E.map(e => tgl(e.date));
@@ -1104,7 +1135,7 @@ async function pageEvent(view, i) {
   const ev = await api('/api/events'); await members();
   const e = ev.events[+i];
   if (!e) { view.innerHTML = empty('Event tidak ditemukan', ''); return; }
-  setCrumbs([['Event', '#/events'], [e.name, '']]);
+  setCrumbs([['Activities', '#/events'], [e.name, '']]);
   S.eventsAll = ev.events;
   const sr = e.att / e.reg * 100;
   const R = e.registrants || [];
@@ -1116,22 +1147,22 @@ async function pageEvent(view, i) {
   <a class="link" href="#/events">${icon('back')} Semua event</a>
   <div class="page-head" style="margin-top:12px"><div><div class="eyebrow">${tgl(e.actual_date || e.date)}</div><h1>${esc(e.name)}</h1>${admin() && e.definition ? `<p class="lead">Kehadiran dihitung dari: ${esc(e.definition)}.</p>` : ''}</div>${eventInfo(e)}</div>
   <div class="grid g4">
-    ${kpi({ label: 'Pendaftar', value: e.reg, ico: 'users', desc: admin() && R.length ? `${mem(R).length} member · ${non(R).length} non-member di sheet` : '', pop: pop('Pendaftar', e.reg, 'Member yang mendaftar.', eventPeople(e, 'semua'), mem(R).length || undefined) })}
-    ${kpi({ label: 'Hadir', value: e.att, ico: 'check', color: 'var(--good)', desc: admin() && R.length ? `${mem(came).length} member · ${non(came).length} non-member` : '', pop: pop('Hadir', e.att, 'Member yang tercatat hadir.', hadir, mem(came).length || undefined) })}
-    ${kpi({ label: 'Tidak hadir', value: e.reg - e.att, ico: 'out', color: 'var(--bad)', desc: noCol ? 'Tab event ini tidak punya kolom kehadiran' : (admin() && R.length ? `${mem(missed).length} member tercatat FALSE${unknown.length ? ` · ${unknown.length} baris status kosong` : ''}` : 'Pendaftar dikurangi yang hadir'), pop: pop('Tidak hadir', e.reg - e.att, 'Member yang mendaftar tapi tidak datang.', tidak, mem(missed).length || undefined, noCol ? 'Tab event ini tidak punya kolom kehadiran, jadi yang tidak hadir tidak bisa diketahui.' : undefined) })}
-    ${kpi({ label: 'Tingkat kehadiran', value: `${Math.round(sr)}%`, ico: 'target', color: 'var(--warn)', extra: `<div style="margin-top:10px">${bar(sr, 100, 'var(--warn)')}</div>` })}
+    ${kpi({ label: 'Registrants', value: e.reg, ico: 'users', desc: admin() && R.length ? `${mem(R).length} member · ${non(R).length} non-member di sheet` : '', pop: pop('Pendaftar', e.reg, 'Member yang mendaftar.', eventPeople(e, 'semua'), mem(R).length || undefined) })}
+    ${kpi({ label: 'Attended', value: e.att, ico: 'check', color: 'var(--good)', desc: admin() && R.length ? `${mem(came).length} member · ${non(came).length} non-member` : '', pop: pop('Hadir', e.att, 'Member yang tercatat hadir.', hadir, mem(came).length || undefined) })}
+    ${kpi({ label: 'Absent', value: e.reg - e.att, ico: 'out', color: 'var(--bad)', desc: noCol ? 'Tab event ini tidak punya kolom kehadiran' : (admin() && R.length ? `${mem(missed).length} member tercatat FALSE${unknown.length ? ` · ${unknown.length} baris status kosong` : ''}` : 'Pendaftar dikurangi yang hadir'), pop: pop('Tidak hadir', e.reg - e.att, 'Member yang mendaftar tapi tidak datang.', tidak, mem(missed).length || undefined, noCol ? 'Tab event ini tidak punya kolom kehadiran, jadi yang tidak hadir tidak bisa diketahui.' : undefined) })}
+    ${kpi({ label: 'Attendance rate', value: `${Math.round(sr)}%`, ico: 'target', color: 'var(--warn)', extra: `<div style="margin-top:10px">${bar(sr, 100, 'var(--warn)')}</div>` })}
   </div>
   ${e.date_note ? `<div style="margin-top:16px">${callout(`<strong>Tanggal dikoreksi menjadi ${tgl(e.actual_date)}.</strong> ${esc(e.date_note)}`, 'warn', 'alert')}</div>` : ''}
   ${admin() && e.qualified != null ? `<div style="margin-top:16px">${callout(`<strong>Definisi hadir di laporan berbeda untuk event ini.</strong> Laporan menghitung ${e.att} orang berdasarkan kolom <em>Qualified</em>, sedangkan kolom kehadiran di sheet mencatat ${e.strict_attended} orang yang benar-benar hadir. Poin member mengikuti definisi laporan agar angkanya sama.`, 'warn', 'alert')}</div>` : ''}
   ${admin() && e.pdf && (e.pdf.reg !== e.reg || e.pdf.att !== e.att) ? `<div style="margin-top:16px">${callout(`<strong>Dua sumber mencatat angka berbeda.</strong> Laporan bulanan (HTML) mencatat ${e.reg} pendaftar / ${e.att} hadir, sedangkan PDF Monthly Meeting mencatat ${e.pdf.reg} pendaftar / ${e.pdf.att} hadir. Sheet Master Event berisi ${e.sheet_rows ?? '—'} baris pendaftar.`, 'warn', 'alert')}</div>` : ''}
-  ${e.feedback || e.responses?.length ? `<section class="section">${sectionHead('Feedback Peserta', `${e.responses?.length || e.feedback.n} responden · skala 1–5`)}<div class="grid g4" style="grid-template-columns:repeat(5,minmax(0,1fr))">${[['overall', 'Keseluruhan'], ['konten', 'Konten'], ['moderator', 'Moderator'], ['networking', 'Networking'], ['venue', 'Venue & logistik']].map(([k, l]) => { const vals = (e.responses || []).map(x => x[k]).filter(v => v != null); const v = vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : e.feedback?.[k]; return `<div class="card"><div class="kpi-desc">${l}</div><div class="kpi-value num" style="margin-top:6px">${v ?? '—'}<small>/ 5</small></div>${bar(v || 0, 5, 'var(--good)')}</div>`; }).join('')}</div>
-    ${e.responses?.some(x => x.enjoy || x.improve) ? `<div class="grid g2" style="margin-top:16px"><div class="card"><div class="card-title">Yang paling disukai</div>${e.responses.filter(x => x.enjoy).slice(0, 8).map(x => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('heart')}</span><div class="grow"><div class="kpi-desc" style="color:var(--ink-2)">"${esc(x.enjoy.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div>
-      <div class="card"><div class="card-title">Saran perbaikan</div>${e.responses.filter(x => x.improve).slice(0, 8).map(x => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('spark')}</span><div class="grow"><div class="kpi-desc" style="color:var(--ink-2)">"${esc(x.improve.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div></div>` : ''}</section>` : ''}
-  ${admin() ? `<section class="section">${sectionHead('Kontributor', `Member yang menjadi MC, speaker, moderator, atau peran lain di event ini. Ketik nama di kolom perannya; setiap peran mendapat +${CONTRIB_PTS} poin.`)}
+  ${e.feedback || e.responses?.length ? `<section class="section">${sectionHead('Participant Feedback', `${e.responses?.length || e.feedback.n} responden · skala 1–5`)}<div class="grid g4" style="grid-template-columns:repeat(5,minmax(0,1fr))">${[['overall', 'Keseluruhan'], ['konten', 'Konten'], ['moderator', 'Moderator'], ['networking', 'Networking'], ['venue', 'Venue & logistik']].map(([k, l]) => { const vals = (e.responses || []).map(x => x[k]).filter(v => v != null); const v = vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : e.feedback?.[k]; return `<div class="card"><div class="kpi-desc">${l}</div><div class="kpi-value num" style="margin-top:6px">${v ?? '—'}<small>/ 5</small></div>${bar(v || 0, 5, 'var(--good)')}</div>`; }).join('')}</div>
+    ${e.responses?.some(x => x.enjoy || x.improve) ? `<div class="grid g2" style="margin-top:16px"><div class="card"><div class="card-title">Liked most</div>${e.responses.filter(x => x.enjoy).slice(0, 8).map(x => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('heart')}</span><div class="grow"><div class="kpi-desc" style="color:var(--ink-2)">"${esc(x.enjoy.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div>
+      <div class="card"><div class="card-title">Suggestions to improve</div>${e.responses.filter(x => x.improve).slice(0, 8).map(x => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('spark')}</span><div class="grow"><div class="kpi-desc" style="color:var(--ink-2)">"${esc(x.improve.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div></div>` : ''}</section>` : ''}
+  ${admin() ? `<section class="section">${sectionHead('Contributors', `Member yang menjadi MC, speaker, moderator, atau peran lain di event ini. Ketik nama di kolom perannya; setiap peran mendapat +${CONTRIB_PTS} poin.`)}
     ${e.contributors?.length ? `<div class="kpi-desc" style="margin-bottom:8px">Dari PDF Monthly Meeting</div><div class="grid g3">${e.contributors.map(c => c.id ? memberCard({ ...(S.byId[c.id] || {}), id: c.id, name: c.name, segment: c.segment, role: c.role }) : '').join('')}</div>` : ''}
     <div class="kpi-desc" style="margin:14px 0 8px">Dicatat di aplikasi</div><div class="card" id="rep-board">${contribBoardHtml((e.app_contributors || []).map(c => ({ ...c, member_id: c.id, member: S.byId[c.id] })), ROLES_ORDER, canEdit())}</div></section>
-  <section class="section">${sectionHead('Daftar Peserta', R.length ? `${R.length} baris di sheet Master Event. Member tertaut ke profilnya lewat email, nomor WhatsApp, atau nama lengkap.` : '')}
-    ${R.length ? `<div class="tabs" id="ev-tabs"><button class="tab on" data-k="hadir">Hadir<span class="count">${came.length}</span></button>${noCol ? '' : `<button class="tab" data-k="tidak">Tidak hadir<span class="count">${missed.length}</span></button>${unknown.length ? `<button class="tab" data-k="kosong">Status kosong<span class="count">${unknown.length}</span></button>` : ''}`}<button class="tab" data-k="semua">Semua pendaftar<span class="count">${R.length}</span></button></div><div id="ev-list" style="margin-top:12px"></div>`
+  <section class="section">${sectionHead('Participant List', R.length ? `${R.length} baris di sheet Master Event. Member tertaut ke profilnya lewat email, nomor WhatsApp, atau nama lengkap.` : '')}
+    ${R.length ? `<div class="tabs" id="ev-tabs"><button class="tab on" data-k="hadir">Attended<span class="count">${came.length}</span></button>${noCol ? '' : `<button class="tab" data-k="tidak">Absent<span class="count">${missed.length}</span></button>${unknown.length ? `<button class="tab" data-k="kosong">No status<span class="count">${unknown.length}</span></button>` : ''}`}<button class="tab" data-k="semua">All registrants<span class="count">${R.length}</span></button></div><div id="ev-list" style="margin-top:12px"></div>`
       : empty('Daftar peserta tidak tersedia', 'Tab event ini tidak ada di sheet Master Event.', 'users')}</section>` : ''}`;
   if (admin()) {
     if (canEdit()) bindContribBoard($('#rep-board'), e.event_key, (e.app_contributors || []).map(c => ({ ...c, member_id: c.id })), () => route());
@@ -1139,9 +1170,9 @@ async function pageEvent(view, i) {
   if (admin() && R.length) {
     const draw = k => {
       const l = k === 'hadir' ? came : k === 'tidak' ? missed : k === 'kosong' ? unknown : R;
-      $('#ev-list').innerHTML = table([{ t: 'Nama' }, { t: 'Status' }, { t: 'Segmen' }, { t: 'Poin' }, { t: 'Hadir' }], [...l].sort((a, b) => (b.id ? 1 : 0) - (a.id ? 1 : 0)).map(r => {
+      $('#ev-list').innerHTML = table([{ t: 'Name' }, { t: 'Status' }, { t: 'Segment' }, { t: 'Points' }, { t: 'Attended' }], [...l].sort((a, b) => (b.id ? 1 : 0) - (a.id ? 1 : 0)).map(r => {
         const m = r.id && S.byId[r.id];
-        return [m ? `<b>${esc(m.name)}</b>${m.name.toLowerCase() !== r.name.toLowerCase() ? `<div class="kpi-desc">di sheet: ${esc(r.name)}</div>` : ''}` : esc(r.name || '—'), m ? (m.churn ? '<span class="chip bad">Member · churn</span>' : '<span class="chip good">Member</span>') : '<span class="chip">Non-member / tidak tertaut</span>', m ? segChip(m.segment) : '—', m ? `${fmt(m.score)} · ${esc(m.tier)}` : '—', r.status === 'daftar_setelah_event' ? '<span class="chip warn">Daftar setelah event</span>' : r.attended === null ? '<span class="muted">tidak ada kolom</span>' : r.attended ? '<span class="chip good">Hadir</span>' : r.status === 'kosong' ? '<span class="chip">Kosong</span>' : '<span class="chip bad">Tidak hadir</span>'];
+        return [m ? `<b>${esc(m.name)}</b>${(m.full || m.name).toLowerCase() !== r.name.toLowerCase() ? `<div class="kpi-desc">di sheet: ${esc(r.name)}</div>` : ''}` : esc(r.name || '—'), m ? (m.churn ? '<span class="chip bad">Member · churned</span>' : '<span class="chip good">Member</span>') : '<span class="chip">Non-member / unlinked</span>', m ? segChip(m.segment) : '—', m ? `${fmt(m.score)} · ${esc(m.tier)}` : '—', r.status === 'daftar_setelah_event' ? '<span class="chip warn">Registered after activity</span>' : r.attended === null ? '<span class="muted">tidak ada kolom</span>' : r.attended ? '<span class="chip good">Attended</span>' : r.status === 'kosong' ? '<span class="chip">Empty</span>' : '<span class="chip bad">Absent</span>'];
       }), { links: [...l].sort((a, b) => (b.id ? 1 : 0) - (a.id ? 1 : 0)).map(r => r.id ? `#/member/${r.id}` : null) });
     };
     draw('hadir');
@@ -1167,12 +1198,12 @@ const MODAL = (() => {
   return bd;
 })();
 function closeModal() { MODAL.classList.remove('open'); }
-function openModal(title, body, { submit = 'Simpan', onSubmit, wide = false, sub = '' } = {}) {
+function openModal(title, body, { submit = 'Save', onSubmit, wide = false, sub = '' } = {}) {
   const m = $('.modal', MODAL);
   m.classList.toggle('wide', wide);
   m.innerHTML = `<div class="modal-head"><div><h2>${title}</h2>${sub ? `<p class="section-desc">${sub}</p>` : ''}</div><button class="icon-btn" type="button" data-close aria-label="Tutup">${icon('x')}</button></div>
     <form class="modal-body" novalidate>${body}<div class="modal-err" hidden></div></form>
-    <div class="modal-foot"><button class="btn ghost" type="button" data-close>${onSubmit ? 'Batal' : 'Tutup'}</button>${onSubmit ? `<button class="btn" type="button" data-submit>${submit}</button>` : ''}</div>`;
+    <div class="modal-foot"><button class="btn ghost" type="button" data-close>${onSubmit ? 'Cancel' : 'Close'}</button>${onSubmit ? `<button class="btn" type="button" data-submit>${submit}</button>` : ''}</div>`;
   MODAL.classList.add('open');
   $$('[data-close]', m).forEach(b => b.onclick = closeModal);
   const form = $('form', m);
@@ -1191,30 +1222,32 @@ function openModal(title, body, { submit = 'Simpan', onSubmit, wide = false, sub
 const formData = form => Object.fromEntries([...new FormData(form).entries()].filter(([k]) => !k.startsWith('_')));
 const STATUS_CLS = { Rencana: '', Persiapan: 'warn', Berjalan: 'tier', Selesai: 'good', Dibatalkan: 'bad' };
 const DECISION_CLS = { pending: 'warn', approved: 'good', declined: 'bad' };
-const statusChip = st => `<span class="chip ${STATUS_CLS[st] || ''}">${esc(st || 'Rencana')}</span>`;
+const STATUS_LABEL = { Rencana: 'Planned', Persiapan: 'Preparing', Berjalan: 'Running', Selesai: 'Done', Dibatalkan: 'Cancelled' };
+const PHASE_LABEL = { 'Pra-event': 'Pre-activity', 'Hari H': 'On the day', 'Pasca-event': 'Post-activity' };
+const statusChip = st => `<span class="chip ${STATUS_CLS[st] || ''}">${esc(STATUS_LABEL[st || 'Rencana'] || st)}</span>`;
 
 // ---------- event info form ----------
 function eventFormHtml(e, meta) {
   const v = k => esc(e[k] ?? '');
   const opt = (list, cur) => list.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
   return `<div class="form-grid">
-    <label class="fld span2"><span>Nama event *</span><input class="input" name="name" value="${v('name')}" placeholder="mis. KULA HR Talks &amp; Connect" maxlength="200"></label>
-    <label class="fld"><span>Jam</span><input class="input" name="time" value="${v('time')}" placeholder="mis. 14.00–17.00 WIB"></label>
+    <label class="fld span2"><span>Activity name *</span><input class="input" name="name" value="${v('name')}" placeholder="mis. KULA HR Talks &amp; Connect" maxlength="200"></label>
+    <label class="fld"><span>Time</span><input class="input" name="time" value="${v('time')}" placeholder="mis. 14.00–17.00 WIB"></label>
     <label class="fld"><span>Format</span><select class="select" name="format">${opt(meta.formats, e.format)}</select></label>
-    <label class="fld span2"><span>Segmen sasaran</span><select class="select" name="segment">${opt(['Semua segmen', ...SEGMENTS], e.segment)}</select></label>
-    <label class="fld span2"><span>Deskripsi</span><textarea class="input" name="description" rows="3" placeholder="Tema, tujuan, dan siapa yang cocok ikut">${v('description')}</textarea></label>
-    ${e.event_id ? `<label class="fld"><span>Status event</span><select class="select" name="status">${opt(meta.statuses, e.status)}</select></label>
-    <label class="fld"><span>Kapasitas peserta</span><input class="input" type="number" min="0" name="capacity" value="${v('capacity')}" placeholder="mis. 40"></label>` : ''}
+    <label class="fld span2"><span>Target segment</span><select class="select" name="segment">${['Semua segmen', ...SEGMENTS].map(x => `<option value="${esc(x)}" ${x === e.segment ? 'selected' : ''}>${x === 'Semua segmen' ? 'All segments' : esc(x)}</option>`).join('')}</select></label>
+    <label class="fld span2"><span>Description</span><textarea class="input" name="description" rows="3" placeholder="Tema, tujuan, dan siapa yang cocok ikut">${v('description')}</textarea></label>
+    ${e.event_id ? `<label class="fld"><span>Activity status</span><select class="select" name="status">${meta.statuses.map(x => `<option value="${esc(x)}" ${x === e.status ? 'selected' : ''}>${esc(STATUS_LABEL[x] || x)}</option>`).join('')}</select></label>
+    <label class="fld"><span>Capacity</span><input class="input" type="number" min="0" name="capacity" value="${v('capacity')}" placeholder="mis. 40"></label>` : ''}
   </div>`;
 }
 
 function openEventModal(meta, e = null) {
   if (e) {
-    openModal('Ubah informasi event', eventFormHtml(e, meta), { onSubmit: async form => { await post(`/api/app-events/${e.event_id}`, formData(form)); toast('Informasi event tersimpan'); route(); } });
+    openModal('Edit activity info', eventFormHtml(e, meta), { onSubmit: async form => { await post(`/api/app-events/${e.event_id}`, formData(form)); toast('Informasi event tersimpan'); route(); } });
     return;
   }
-  openModal('Tambah event', eventFormHtml({ format: 'Offline', segment: 'Semua segmen' }, meta), {
-    submit: 'Buat event', sub: 'Tanggal, lokasi, PIC, dan form pendaftaran diatur di checklist setelah event dibuat.',
+  openModal('Add activity', eventFormHtml({ format: 'Offline', segment: 'Semua segmen' }, meta), {
+    submit: 'Create activity', sub: 'Tanggal, lokasi, PIC, dan form pendaftaran diatur di checklist setelah event dibuat.',
     onSubmit: async form => { const r = await post('/api/app-events', formData(form)); toast('Event dibuat · checklist siap diisi'); location.hash = `#/ev/${r.event_id}`; },
   });
 }
@@ -1224,7 +1257,7 @@ const formLink = token => (window.CV_FORM_URL ? window.CV_FORM_URL(token) : `${l
 function appEventCard(e) {
   const p = e.progress, col = p.pct === 100 ? 'var(--good)' : p.pct >= 50 ? 'var(--brand)' : 'var(--warn)';
   const st = (l, v, c) => `<div class="ev-stat"><div class="kpi-desc">${l}</div><b class="num"${c ? ` style="color:${c}"` : ''}>${v}</b></div>`;
-  return `<a class="card click" href="#/ev/${e.event_id}"><div class="card-head"><div><div class="card-title">${esc(e.name)}</div><div class="card-sub">${e.date ? tgl(e.date) : 'Tanggal belum ditentukan'}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div></div>${statusChip(e.status)}</div>
+  return `<a class="card click" href="#/ev/${e.event_id}"><div class="card-head"><div><div class="card-title">${esc(e.name)}</div><div class="card-sub">${e.date ? tgl(e.date) : 'Date not set'}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div></div>${statusChip(e.status)}</div>
     <div class="ev-stats">${st('Pendaftar', e.reg)}${st('Menunggu', e.pending, e.pending ? 'var(--warn)' : '')}${st('Disetujui', e.approved, 'var(--good)')}</div>
     ${bar(p.pct, 100, col)}<div class="meter-row"><span>Checklist</span><span>${p.total ? `${p.done}/${p.total} · ${p.pct}%` : 'belum ada item'}</span></div></a>`;
 }
@@ -1267,7 +1300,7 @@ function contribBoardHtml(list, roles, W) {
   const col = r => { const l = list.filter(c => c.role === r);
     return `<div class="cb-col" data-role="${esc(r)}"><div class="cb-head"><span>${esc(r)}</span><span class="kpi-desc">${l.length || ''}</span></div>
       ${l.map(c => { const m = c.member || { name: '(member tidak aktif)' }; return `<div class="cb-person">${avatar(m, 'sm')}<span class="grow">${admin() && m.id ? `<a class="link" href="#/member/${m.id}">${esc(m.name)}</a>` : esc(m.name)}<span class="kpi-desc">${esc(m.company || m.segment || '')}</span></span>${W ? `<button class="icon-btn sm" type="button" data-rm-c="${c.contrib_id}" aria-label="Hapus" data-tip="Hapus">${icon('x')}</button>` : ''}</div>`; }).join('')}
-      ${W ? `<div class="cb-add"><input class="input" data-mp-q placeholder="Ketik nama…" autocomplete="off"><div class="mp-res" data-mp-res></div></div>` : (l.length ? '' : '<div class="kpi-desc">—</div>')}</div>`; };
+      ${W ? `<div class="cb-add"><input class="input" data-mp-q placeholder="Type a name…" autocomplete="off"><div class="mp-res" data-mp-res></div></div>` : (l.length ? '' : '<div class="kpi-desc">—</div>')}</div>`; };
   return (shown.length || extra.length) ? `<div class="cb-grid">${[...shown, ...extra].map(col).join('')}</div>` : '<div class="kpi-desc">Belum ada kontributor tercatat.</div>';
 }
 function bindContribBoard(root, eventKey, list, reload) {
@@ -1286,13 +1319,13 @@ async function openContributorModal({ eventKey, eventName, memberId, onDone }) {
   const sel = memberId ? [{ m: S.byId[memberId], role: opts.roles[0] }] : [];
   const roleList = `<datalist id="roles-dl">${opts.roles.map(r => `<option value="${esc(r)}">`).join('')}</datalist>`;
   const body = `${roleList}
-    ${eventKey ? `<div class="fld"><span>Event</span><div class="fixed-val">${esc(eventName)}</div></div>`
-      : `<label class="fld"><span>Event *</span><select class="select" name="event_key">${opts.events.map(e => `<option value="${esc(e.key)}">${tgl(e.date)} · ${esc(e.name)}${e.kind === 'Event aplikasi' ? '' : ' (laporan)'}</option>`).join('')}</select></label>`}
-    ${memberId ? '' : `<div class="fld" style="margin-top:12px"><span>Cari member</span><input class="input" data-mp-q placeholder="Ketik nama atau perusahaan (min. 2 huruf)…" autocomplete="off"><div class="mp-res" data-mp-res></div></div>`}
-    <div class="fld" style="margin-top:12px"><span>Kontributor terpilih &amp; perannya</span><div id="cm-sel"></div></div>
+    ${eventKey ? `<div class="fld"><span>Activity</span><div class="fixed-val">${esc(eventName)}</div></div>`
+      : `<label class="fld"><span>Activity *</span><select class="select" name="event_key">${opts.events.map(e => `<option value="${esc(e.key)}">${tgl(e.date)} · ${esc(e.name)}${e.kind === 'Event aplikasi' ? '' : ' (laporan)'}</option>`).join('')}</select></label>`}
+    ${memberId ? '' : `<div class="fld" style="margin-top:12px"><span>Search member</span><input class="input" data-mp-q placeholder="Ketik nama atau perusahaan (min. 2 huruf)…" autocomplete="off"><div class="mp-res" data-mp-res></div></div>`}
+    <div class="fld" style="margin-top:12px"><span>Selected contributors &amp; roles</span><div id="cm-sel"></div></div>
     <div style="margin-top:14px">${callout(`Setiap peran langsung menambah <strong>+${opts.contrib_points} poin</strong> ke skor member (setara hadir 1 event). Peran bisa dipilih dari daftar atau diketik sendiri.`, 'good', 'mic')}</div>`;
-  const m = openModal('Tambah kontributor', body, {
-    submit: 'Simpan kontributor',
+  const m = openModal('Add contributors', body, {
+    submit: 'Save contributors',
     onSubmit: async form => {
       const key = eventKey || form.elements.event_key.value;
       $$('#cm-sel [data-i]', form).forEach(r => { sel[+r.dataset.i].role = $('input', r).value.trim(); });
@@ -1322,40 +1355,40 @@ function flagList(flags) {
 }
 function regOrigin(r) {
   const m = r.bg.member;
-  return m ? `<span class="chip good">Member KULA</span> ${segChip(m.segment)}` : '<span class="chip">Non-member / tidak tertaut</span>';
+  return m ? `<span class="chip good">KULA member</span> ${segChip(m.segment)}` : '<span class="chip">Non-member / unlinked</span>';
 }
 const regPlace = r => r.origin || (r.bg.member ? [r.bg.member.city, r.bg.member.province].filter(Boolean).join(', ') : '');
 function regFlagsChip(r) {
   const f = r.bg.flags, bad = f.filter(x => x.kind === 'bad').length, warn = f.filter(x => x.kind === 'warn').length;
-  return bad ? `<span class="chip bad">${icon('alert')} ${bad + warn} perlu dicek</span>` : warn ? `<span class="chip warn">${icon('alert')} ${warn} perlu dicek</span>` : '<span class="chip good">Aman</span>';
+  return bad ? `<span class="chip bad">${icon('alert')} ${bad + warn} to check</span>` : warn ? `<span class="chip warn">${icon('alert')} ${warn} to check</span>` : '<span class="chip good">OK</span>';
 }
 function decisionButtons(r) {
-  return `<div class="dec-btns">${r.decision !== 'approved' ? `<button class="btn sm good" type="button" data-dec="approved" data-rid="${r.reg_id}">Setujui</button>` : ''}${r.decision !== 'declined' ? `<button class="btn sm bad" type="button" data-dec="declined" data-rid="${r.reg_id}">Tolak</button>` : ''}${r.decision !== 'pending' ? `<button class="btn sm ghost" type="button" data-dec="pending" data-rid="${r.reg_id}">Batalkan</button>` : ''}</div>`;
+  return `<div class="dec-btns">${r.decision !== 'approved' ? `<button class="btn sm good" type="button" data-dec="approved" data-rid="${r.reg_id}">Approve</button>` : ''}${r.decision !== 'declined' ? `<button class="btn sm bad" type="button" data-dec="declined" data-rid="${r.reg_id}">Decline</button>` : ''}${r.decision !== 'pending' ? `<button class="btn sm ghost" type="button" data-dec="pending" data-rid="${r.reg_id}">Undo</button>` : ''}</div>`;
 }
 function openBackground(r, d, reload) {
   const m = r.bg.member, W = d.can_write;
   const kv = rows => `<dl class="kv">${rows.filter(x => x[1] != null && x[1] !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
   const ans = Object.entries(r.answers || {});
   const dr = $('#drawer');
-  dr.innerHTML = `<div class="drawer-head"><div class="row"><div style="flex:1;min-width:0"><div class="eyebrow">Background check pendaftar</div><h2 style="font-size:18px">${esc(r.name || m?.name || '—')}</h2>
+  dr.innerHTML = `<div class="drawer-head"><div class="row"><div style="flex:1;min-width:0"><div class="eyebrow">Registrant background check</div><h2 style="font-size:18px">${esc(r.name || m?.name || '—')}</h2>
       <div class="kpi-desc">${esc([r.job_role || m?.role, r.company || m?.company].filter(Boolean).join(' · ') || '—')}</div>
       <div class="chips" style="margin-top:8px">${regOrigin(r)}${m ? tierChip(m.tier) : ''}<span class="chip ${DECISION_CLS[r.decision]}">${esc(d.decisions[r.decision])}</span></div></div>
     <button class="icon-btn" id="drawer-close" aria-label="Tutup">${icon('x')}</button></div></div>
     <div class="drawer-body bg-body">
       ${r.bg.flags.length ? `<div class="bg-sec">Catatan pengecekan</div>${flagList(r.bg.flags)}` : ''}
       <div class="bg-sec">Data dari form pendaftaran</div>
-      ${kv([['Email', esc(r.email)], ['WhatsApp', esc(r.phone)], ['Berangkat dari', esc(r.origin || '—')], ['Perusahaan', esc(r.company)], ['Jabatan', esc(r.job_role)], ['Tahu event dari', esc(r.heard_from)], ['Waktu daftar', esc(r.submitted_at)], ['Sumber data', esc(r.source)], ['Cara dicocokkan', esc(r.match_method || '—')]])}
+      ${kv([['Email', esc(r.email)], ['WhatsApp', esc(r.phone)], ['Coming from', esc(r.origin || '—')], ['Company', esc(r.company)], ['Job title', esc(r.job_role)], ['Heard about it from', esc(r.heard_from)], ['Registered at', esc(r.submitted_at)], ['Data source', esc(r.source)], ['Match method', esc(r.match_method || '—')]])}
       ${ans.length ? `<div class="bg-sec">Jawaban lain di form</div>${kv(ans.map(([k, v]) => [k, esc(v)]))}` : ''}
       ${m ? `<div class="bg-sec">Profil member KULA</div>
-      ${kv([['Segmen', esc(m.segment)], ['Tier & poin', `${esc(m.tier)} · ${fmt(m.score)} poin`], ['Event dihadiri', `${m.events} event${m.missed ? ` · ${m.missed}× daftar tidak hadir` : ''}`], ['Pesan WhatsApp', `${fmt(m.wa)}${m.wa_last ? ` · terakhir ${tgl(m.wa_last)}` : ''}`],
-        ['Status grup WA', esc(m.wa_status || '—')], ['Bergabung', m.join ? tgl(m.join) : '—'], ['Churn', m.churn ? `<span class="chip bad">${tgl(m.churn)}</span>` : 'Tidak'], ['Kontributor', m.contributor ? 'Pernah' : 'Belum'],
-        ['Jenjang karier', esc(m.stage)], ['Pengalaman', esc(lid(m.exp))], ['Industri', esc(m.industry)], ['Domisili', esc([m.city, m.province].filter(Boolean).join(', '))], ['Pengguna Mekari', esc(m.mekari)], ['Enterprise', esc(m.enterprise)],
-        ['Ingin berkontribusi', esc((m.interests || []).map(lid).join(', '))]])}
+      ${kv([['Segment', esc(m.segment)], ['Tier & points', `${esc(m.tier)} · ${fmt(m.score)} poin`], ['Activities attended', `${m.events} event${m.missed ? ` · ${m.missed}× daftar tidak hadir` : ''}`], ['WhatsApp messages', `${fmt(m.wa)}${m.wa_last ? ` · terakhir ${tgl(m.wa_last)}` : ''}`],
+        ['WA group status', esc(m.wa_status || '—')], ['Joined', m.join ? tgl(m.join) : '—'], ['Churn', m.churn ? `<span class="chip bad">${tgl(m.churn)}</span>` : 'Tidak'], ['Contributor', m.contributor ? 'Pernah' : 'Belum'],
+        ['Career stage', esc(m.stage)], ['Experience', esc(lid(m.exp))], ['Industry', esc(m.industry)], ['Location', esc([m.city, m.province].filter(Boolean).join(', '))], ['Mekari user', esc(m.mekari)], ['Enterprise', esc(m.enterprise)],
+        ['Wants to contribute', esc((m.interests || []).map(lid).join(', '))]])}
       ${r.bg.history.length ? `<div class="bg-sec">Riwayat di KULA</div>${r.bg.history.map(h => `<div class="mrow" style="cursor:default"><span class="kpi-ico">${icon(h.what.startsWith('Hadir') ? 'check' : h.what.startsWith('Kontributor') ? 'mic' : 'x')}</span><div class="grow"><div style="font-weight:700">${esc(h.name)}</div><div class="kpi-desc">${tgl(h.date)} · ${esc(h.what)}</div></div></div>`).join('')}` : ''}
       ${r.bg.other_app_events?.length ? `<div class="bg-sec">Event lain di aplikasi</div>${r.bg.other_app_events.map(p => `<div class="kpi-desc">${tgl(p.date)} · ${esc(p.name)} · <b>${esc(d.decisions[p.decision])}</b></div>`).join('')}` : ''}` : ''}
       ${r.decision_note ? `<div class="bg-sec">Catatan keputusan</div><div class="kpi-desc">"${esc(r.decision_note)}" — ${esc(r.decided_by || '')}</div>` : ''}
     </div>
-    <div class="drawer-nav bg-foot">${decisionButtons(r)}${admin() && m ? `<a class="link" href="#/member/${m.id}">Profil lengkap ${icon('right')}</a>` : ''}${W ? `<button class="btn sm ghost" type="button" id="bg-del">Hapus</button>` : ''}</div>`;
+    <div class="drawer-nav bg-foot">${decisionButtons(r)}${admin() && m ? `<a class="link" href="#/member/${m.id}">Profil lengkap ${icon('right')}</a>` : ''}${W ? `<button class="btn sm ghost" type="button" id="bg-del">Delete</button>` : ''}</div>`;
   $('#drawer-close').onclick = closeDrawer;
   bindDecisions(dr, d, () => { closeDrawer(); reload(); });
   const del = $('#bg-del');
@@ -1368,8 +1401,8 @@ function bindDecisions(root, d, reload) {
     const rid = b.dataset.rid, dec = b.dataset.dec;
     const save = async note => { await post(`/api/registrations/${rid}`, { decision: dec, note: note || '' }); toast(dec === 'approved' ? 'Pendaftar disetujui' : dec === 'declined' ? 'Pendaftar ditolak' : 'Keputusan dibatalkan'); reload(); };
     if (dec === 'declined') {
-      openModal('Tolak pendaftar', '<label class="fld"><span>Alasan (opsional, hanya terlihat oleh tim)</span><textarea class="input" name="note" rows="3" placeholder="mis. bukan target segmen, kuota penuh"></textarea></label>',
-        { submit: 'Tolak', onSubmit: async form => save(form.elements.note.value) });
+      openModal('Decline registrant', '<label class="fld"><span>Reason (optional, team only)</span><textarea class="input" name="note" rows="3" placeholder="mis. bukan target segmen, kuota penuh"></textarea></label>',
+        { submit: 'Decline', onSubmit: async form => save(form.elements.note.value) });
     } else {
       try { await save(); } catch (ex) { toast(ex.message); }
     }
@@ -1382,9 +1415,9 @@ function bindDecisions(root, d, reload) {
   });
 }
 function openImportModal(e, reload) {
-  openModal('Import pendaftar dari Google Form', `
+  openModal('Import registrants (CSV)', `
     ${callout('Di Google Form: buka tab <b>Responses</b> → ikon Google Sheets → di Sheets pilih <b>File › Download › CSV</b>. Kolom nama, email, nomor WhatsApp, asal kota, perusahaan, jabatan, dan "tahu event dari mana" dikenali otomatis. Kolom lain ikut disimpan dan masuk ke analisis. Pendaftar yang sudah ada (email / nomor sama) dilewati, jadi file yang sama aman di-import ulang.')}
-    <label class="fld" style="margin-top:14px"><span>File CSV</span><input class="input" type="file" name="_file" accept=".csv,text/csv"></label>`, {
+    <label class="fld" style="margin-top:14px"><span>CSV file</span><input class="input" type="file" name="_file" accept=".csv,text/csv"></label>`, {
     submit: 'Import',
     onSubmit: async form => {
       const f = form.elements._file.files[0];
@@ -1398,16 +1431,16 @@ function openImportModal(e, reload) {
 }
 function openManualModal(e, reload) {
   let picked = null;
-  const m = openModal('Tambah pendaftar', `
-    <div class="fld"><span>Member KULA? Cari dulu (opsional)</span><input class="input" data-mp-q placeholder="Ketik nama member…" autocomplete="off"><div class="mp-res" data-mp-res></div><div id="mm-picked"></div></div>
+  const m = openModal('Add registrant', `
+    <div class="fld"><span>KULA member? Search first (optional)</span><input class="input" data-mp-q placeholder="Ketik nama member…" autocomplete="off"><div class="mp-res" data-mp-res></div><div id="mm-picked"></div></div>
     <div class="form-grid" style="margin-top:12px">
-      <label class="fld span2"><span>Nama *</span><input class="input" name="name"></label>
+      <label class="fld span2"><span>Name *</span><input class="input" name="name"></label>
       <label class="fld"><span>Email</span><input class="input" name="email" type="email"></label>
-      <label class="fld"><span>Nomor WhatsApp</span><input class="input" name="phone"></label>
-      <label class="fld span2"><span>Berangkat dari kota / kabupaten</span><input class="input" name="origin" placeholder="mis. Bandung"></label>
-      <label class="fld"><span>Perusahaan</span><input class="input" name="company"></label>
-      <label class="fld"><span>Jabatan</span><input class="input" name="job_role"></label>
-      <label class="fld span2"><span>Tahu event dari</span><input class="input" name="heard_from" placeholder="mis. Grup WhatsApp KULA, Instagram, teman"></label>
+      <label class="fld"><span>WhatsApp number</span><input class="input" name="phone"></label>
+      <label class="fld span2"><span>City / regency of origin</span><input class="input" name="origin" placeholder="mis. Bandung"></label>
+      <label class="fld"><span>Company</span><input class="input" name="company"></label>
+      <label class="fld"><span>Job title</span><input class="input" name="job_role"></label>
+      <label class="fld span2"><span>Heard about it from</span><input class="input" name="heard_from" placeholder="mis. Grup WhatsApp KULA, Instagram, teman"></label>
     </div>`, {
     onSubmit: async form => { await post(`/api/app-events/${e.event_id}/registrants`, { ...formData(form), member_id: picked?.id || '' }); toast('Pendaftar ditambahkan'); reload(); },
   });
@@ -1426,9 +1459,9 @@ function countBars(items) {
 }
 function analysisHtml(a) {
   if (!a.n) return empty('Belum ada data untuk dianalisis', 'Analisis muncul otomatis setelah pendaftar di-import dari Google Form atau ditambahkan manual.', 'pie');
-  return `<div class="card"><div class="card-title" style="margin-bottom:8px">Ringkasan</div><ul class="facts">${a.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>
+  return `<div class="card"><div class="card-title" style="margin-bottom:8px">Summary</div><ul class="facts">${a.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>
     <div class="grid g3" style="margin-top:16px">${a.breakdowns.map(b => `<div class="card"><div class="card-title" style="margin-bottom:6px">${esc(b.title)}</div>${countBars(b.items)}</div>`).join('')}</div>
-    ${a.questions.length ? `<h3 class="sub-title">Jawaban pertanyaan di form</h3><div class="grid g2">${a.questions.map(q => `<div class="card"><div class="card-title">${esc(q.q)}</div><div class="card-sub" style="margin-bottom:8px">${q.answered} menjawab${q.multi ? ' · bisa pilih lebih dari satu' : ''}</div>
+    ${a.questions.length ? `<h3 class="sub-title">Form answers</h3><div class="grid g2">${a.questions.map(q => `<div class="card"><div class="card-title">${esc(q.q)}</div><div class="card-sub" style="margin-bottom:8px">${q.answered} menjawab${q.multi ? ' · bisa pilih lebih dari satu' : ''}</div>
       ${q.kind === 'choice' ? countBars(q.items) : q.samples.map(t => `<div class="quote">"${esc(t.slice(0, 260))}"</div>`).join('')}</div>`).join('')}</div>` : ''}`;
 }
 
@@ -1443,64 +1476,65 @@ async function pageAppEvent(view, id) {
     scrollTo({ top: y });
   };
   const render = d => {
+    d.registrants.forEach(r => withNames(r.bg.member)); d.contributors.forEach(c => withNames(c.member));
     const e = d.event, W = d.can_write, R = d.registrants, p = e.progress;
-    setCrumbs([['Event', '#/events'], [e.name, '']]);
+    setCrumbs([['Activities', '#/events'], [e.name, '']]);
     const counts = { pending: R.filter(r => r.decision === 'pending').length, approved: R.filter(r => r.decision === 'approved').length, declined: R.filter(r => r.decision === 'declined').length, all: R.length };
     const ck = d.checklist;
     const loc = e.location && /^https?:\/\//.test(e.location) ? `<a class="link" href="${esc(e.location)}" target="_blank" rel="noopener">Buka link</a>` : esc(e.location || '—');
     view.innerHTML = `
     <a class="link" href="#/events">${icon('back')} Semua event</a>
-    <div class="page-head" style="margin-top:12px"><div><div class="eyebrow">${e.date ? tgl(e.date) : 'Tanggal belum ditentukan'}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div><h1>${esc(e.name)}</h1>
+    <div class="page-head" style="margin-top:12px"><div><div class="eyebrow">${e.date ? tgl(e.date) : 'Date not set'}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div><h1>${esc(e.name)}</h1>
       <div class="chips" style="margin-top:10px">${statusChip(e.status)}${e.segment ? `<span class="chip">${esc(e.segment)}</span>` : ''}${e.pic ? `<span class="chip">PIC: ${esc(e.pic)}</span>` : ''}</div>
       ${e.description ? `<p class="lead" style="margin-top:10px">${esc(e.description)}</p>` : ''}</div>
-      ${W ? `<div class="head-actions"><button class="btn ghost" id="ae-edit">Ubah info</button><button class="btn ghost" id="ae-del">Hapus event</button></div>` : ''}</div>
+      ${W ? `<div class="head-actions"><button class="btn ghost" id="ae-edit">Edit info</button><button class="btn ghost" id="ae-del">Delete activity</button></div>` : ''}</div>
     <div class="grid g4">
-      ${kpi({ label: 'Pendaftar', value: e.reg, ico: 'users', desc: `${e.members} member KULA · ${e.reg - e.members} non-member${e.capacity ? ` · kapasitas ${e.capacity}` : ''}` })}
-      ${kpi({ label: 'Menunggu review', value: e.pending, ico: 'info', color: 'var(--warn)', desc: e.pending ? 'Perlu di-approve atau di-decline' : 'Semua pendaftar sudah direview' })}
-      ${kpi({ label: 'Disetujui', value: e.approved, ico: 'check', color: 'var(--good)', desc: `${e.declined} ditolak` })}
-      ${kpi({ label: 'Hadir', value: e.attended, ico: 'calendar', color: 'var(--brand)', desc: e.approved ? `${pct(e.attended, e.approved, 0)} dari yang disetujui · +20 poin per member hadir` : 'Diisi setelah event berlangsung' })}
+      ${kpi({ label: 'Registrants', value: e.reg, ico: 'users', desc: `${e.members} member KULA · ${e.reg - e.members} non-member${e.capacity ? ` · kapasitas ${e.capacity}` : ''}` })}
+      ${kpi({ label: 'Pending review', value: e.pending, ico: 'info', color: 'var(--warn)', desc: e.pending ? 'Perlu di-approve atau di-decline' : 'Semua pendaftar sudah direview' })}
+      ${kpi({ label: 'Approved', value: e.approved, ico: 'check', color: 'var(--good)', desc: `${e.declined} ditolak` })}
+      ${kpi({ label: 'Attended', value: e.attended, ico: 'calendar', color: 'var(--brand)', desc: e.approved ? `${pct(e.attended, e.approved, 0)} dari yang disetujui · +20 poin per member hadir` : 'Diisi setelah event berlangsung' })}
     </div>
     <div class="grid g-side" style="margin-top:16px">
-      <div class="card"><div class="card-head"><div><div class="card-title">Checklist event</div><div class="card-sub">${p.total ? `${p.done} dari ${p.total} item selesai` : 'Belum ada item'}</div></div><span class="ck-pct num">${p.pct}%</span></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Activity checklist</div><div class="card-sub">${p.total ? `${p.done} dari ${p.total} item selesai` : 'Belum ada item'}</div></div><span class="ck-pct num">${p.pct}%</span></div>
         ${bar(p.pct, 100, p.pct === 100 ? 'var(--good)' : 'var(--brand)')}
         <datalist id="pic-dl">${[...new Set([e.pic, ...ck.map(x => x.pic)].filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
-        <div class="ck-group"><div class="ck-phase-head">Detail event<span class="kpi-desc">${e.details.filter(x => x.done).length}/${e.details.length}</span></div>
+        <div class="ck-group"><div class="ck-phase-head">Activity details<span class="kpi-desc">${e.details.filter(x => x.done).length}/${e.details.length}</span></div>
           ${e.details.map(x => { const ic = `<span class="det-ico ${x.done ? 'on' : ''}">${x.done ? icon('check') : ''}</span>`;
-            if (x.key === 'form') return `<div class="ck-row det ${x.done ? 'done' : ''}">${ic}<span class="det-l">${esc(x.label)}</span><span class="det-v">${e.form_token ? `<a class="link" href="#ae-form" data-goto-form>Lihat form</a>` : W ? `<button class="btn sm" type="button" data-form-create>Buat form</button>` : 'Belum dibuat'}</span></div>`;
+            if (x.key === 'form') return `<div class="ck-row det ${x.done ? 'done' : ''}">${ic}<span class="det-l">${esc(x.label)}</span><span class="det-v">${e.form_token ? `<a class="link" href="#ae-form" data-goto-form>Lihat form</a>` : W ? `<button class="btn sm" type="button" data-form-create>Create form</button>` : 'Belum dibuat'}</span></div>`;
             const val = e[x.key] || '', show = x.key === 'date' ? (val ? tgl(val) : '—') : (val || '—');
             const ph = { time: 'mis. 14.00–17.00 WIB', location: 'Nama venue / alamat, atau link Zoom', pic: 'Nama penanggung jawab' }[x.key] || '';
             return `<div class="ck-row det ${x.done ? 'done' : ''}">${ic}<span class="det-l">${esc(x.label)}</span>${W ? `<input class="input det-in" ${x.key === 'date' ? 'type="date"' : ''} ${x.key === 'pic' ? 'list="pic-dl"' : ''} data-det="${x.key}" value="${esc(val)}" placeholder="${esc(ph)}">` : `<span class="det-v">${esc(show)}</span>`}</div>`; }).join('')}</div>
         ${d.phases.map(ph => { const l = ck.filter(x => x.phase === ph); if (!l.length && !W) return ''; const dn = l.filter(x => x.done).length;
-          return `<div class="ck-group"><div class="ck-phase-head">${esc(ph)}<span class="kpi-desc">${dn}/${l.length}</span></div>
+          return `<div class="ck-group"><div class="ck-phase-head">${esc(PHASE_LABEL[ph] || ph)}<span class="kpi-desc">${dn}/${l.length}</span></div>
           ${l.map(x => `<div class="ck-row ${x.done ? 'done' : ''}"><label class="ck-item"><input type="checkbox" data-ck-id="${x.item_id}" ${x.done ? 'checked' : ''} ${W ? '' : 'disabled'}><span>${esc(x.label)}</span></label>${W ? `<input class="input ck-pic" list="pic-dl" data-ck-pic="${x.item_id}" value="${esc(x.pic || '')}" placeholder="PIC" aria-label="PIC">` : (x.pic ? `<span class="chip">PIC: ${esc(x.pic)}</span>` : '<span class="kpi-desc">PIC belum diisi</span>')}${W ? `<button class="icon-btn sm" type="button" data-ck-del="${x.item_id}" aria-label="Hapus item" data-tip="Hapus item">${icon('x')}</button>` : ''}</div>`).join('')}
           ${W ? `<div class="ck-add"><input class="input" placeholder="Tambah item ${esc(ph.toLowerCase())}…" data-ck-new="${esc(ph)}"><button class="btn ghost" type="button" data-ck-addp="${esc(ph)}" aria-label="Tambah item">${icon('plus')}</button></div>` : ''}</div>`; }).join('')}</div>
       <div style="display:grid;gap:16px;align-content:start">
-        <div class="card" id="ae-form"><div class="card-head"><div><div class="card-title">Form pendaftaran</div><div class="card-sub">Form buatan Communiverse untuk dibagikan ke audiens. Isian langsung masuk ke daftar pendaftar di bawah.</div></div>${e.form_token ? `<span class="chip ${d.form.open ? 'good' : 'bad'}">${d.form.open ? 'Dibuka' : 'Ditutup'}</span>` : ''}</div>
-          ${e.form_token ? `<div class="form-link"><input class="input" readonly value="${esc(formLink(e.form_token))}" id="fl-url" aria-label="Link form"><button class="btn sm" type="button" id="fl-copy">Salin</button><a class="btn sm ghost" href="${esc(formLink(e.form_token))}" target="_blank" rel="noopener">Buka</a></div>
+        <div class="card" id="ae-form"><div class="card-head"><div><div class="card-title">Registration form</div><div class="card-sub">Form buatan Communiverse untuk dibagikan ke audiens. Isian langsung masuk ke daftar pendaftar di bawah.</div></div>${e.form_token ? `<span class="chip ${d.form.open ? 'good' : 'bad'}">${d.form.open ? 'Dibuka' : 'Ditutup'}</span>` : ''}</div>
+          ${e.form_token ? `<div class="form-link"><input class="input" readonly value="${esc(formLink(e.form_token))}" id="fl-url" aria-label="Link form"><button class="btn sm" type="button" id="fl-copy">Copy</button><a class="btn sm ghost" href="${esc(formLink(e.form_token))}" target="_blank" rel="noopener">Open</a></div>
             <div class="kpi-desc" style="margin-top:8px">Isian standar: nama, email, WhatsApp, asal kota, perusahaan, jabatan, tahu event dari mana${d.form.questions.length ? ` + ${d.form.questions.length} pertanyaan tambahan` : ''}.</div>
-            ${W ? `<div class="head-actions" style="margin-top:10px"><button class="btn sm ghost" type="button" id="fl-q">Atur pertanyaan</button><button class="btn sm ghost" type="button" id="fl-toggle">${d.form.open ? 'Tutup pendaftaran' : 'Buka pendaftaran'}</button></div>` : ''}`
-            : (W ? `<button class="btn" type="button" data-form-create>${icon('plus')} Buat form pendaftaran</button>` : '<div class="kpi-desc">Form belum dibuat.</div>')}</div>
-        <div class="card"><div class="card-title" style="margin-bottom:10px">Informasi event</div><dl class="kv">
-          <dt>Tanggal</dt><dd>${e.date ? tgl(e.date) : '—'}${e.time ? `, ${esc(e.time)}` : ''}</dd><dt>Format</dt><dd>${esc(e.format || '—')}</dd><dt>Lokasi / link</dt><dd>${loc}</dd>
-          <dt>Segmen sasaran</dt><dd>${esc(e.segment || '—')}</dd><dt>Kapasitas</dt><dd>${e.capacity ? `${e.capacity} orang` : '—'}</dd><dt>PIC</dt><dd>${esc(e.pic || '—')}</dd>
-          <dt>Dibuat oleh</dt><dd>${esc(e.created_by || '—')} · ${tgl(e.created_at)}</dd></dl></div>
+            ${W ? `<div class="head-actions" style="margin-top:10px"><button class="btn sm ghost" type="button" id="fl-q">Edit questions</button><button class="btn sm ghost" type="button" id="fl-toggle">${d.form.open ? 'Tutup pendaftaran' : 'Buka pendaftaran'}</button></div>` : ''}`
+            : (W ? `<button class="btn" type="button" data-form-create>${icon('plus')} Create registration form</button>` : '<div class="kpi-desc">Form belum dibuat.</div>')}</div>
+        <div class="card"><div class="card-title" style="margin-bottom:10px">Activity info</div><dl class="kv">
+          <dt>Date</dt><dd>${e.date ? tgl(e.date) : '—'}${e.time ? `, ${esc(e.time)}` : ''}</dd><dt>Format</dt><dd>${esc(e.format || '—')}</dd><dt>Location / link</dt><dd>${loc}</dd>
+          <dt>Target segment</dt><dd>${esc(e.segment || '—')}</dd><dt>Capacity</dt><dd>${e.capacity ? `${e.capacity} orang` : '—'}</dd><dt>PIC</dt><dd>${esc(e.pic || '—')}</dd>
+          <dt>Created by</dt><dd>${esc(e.created_by || '—')} · ${tgl(e.created_at)}</dd></dl></div>
       </div>
     </div>
-    <section class="section">${sectionHead('Kontributor', `Tinggal ketik nama di kolom perannya. Setiap peran langsung menambah +${d.contrib_points} poin ke skor member.`)}<div class="card">${contribBoardHtml(d.contributors, d.roles, W)}</div></section>
-    <section class="section">${sectionHead('Pendaftar', 'Setiap pendaftar perlu di-approve atau di-decline. Klik baris untuk melihat background check: data form, profil, dan riwayatnya di KULA.', W ? `<div class="head-actions"><button class="btn ghost" type="button" id="ae-manual">${icon('plus')} Tambah manual</button><button class="btn" type="button" id="ae-import">${icon('upload')} Import CSV</button></div>` : '')}
-      ${R.length ? `<div class="toolbar"><div class="tabs" id="ae-tabs">${[['pending', 'Menunggu'], ['approved', 'Disetujui'], ['declined', 'Ditolak'], ['all', 'Semua']].map(([k, l]) => `<button class="tab ${AEV.tab === k ? 'on' : ''}" data-k="${k}">${l}<span class="count">${counts[k]}</span></button>`).join('')}</div>
+    <section class="section">${sectionHead('Contributors', `Tinggal ketik nama di kolom perannya. Setiap peran langsung menambah +${d.contrib_points} poin ke skor member.`)}<div class="card">${contribBoardHtml(d.contributors, d.roles, W)}</div></section>
+    <section class="section">${sectionHead('Registrants', 'Setiap pendaftar perlu di-approve atau di-decline. Klik baris untuk melihat background check: data form, profil, dan riwayatnya di KULA.', W ? `<div class="head-actions"><button class="btn ghost" type="button" id="ae-manual">${icon('plus')} Add manually</button><button class="btn" type="button" id="ae-import">${icon('upload')} Import CSV</button></div>` : '')}
+      ${R.length ? `<div class="toolbar"><div class="tabs" id="ae-tabs">${[['pending', 'Pending'], ['approved', 'Approved'], ['declined', 'Declined'], ['all', 'All']].map(([k, l]) => `<button class="tab ${AEV.tab === k ? 'on' : ''}" data-k="${k}">${l}<span class="count">${counts[k]}</span></button>`).join('')}</div>
         <input class="input search" id="ae-q" placeholder="Cari nama, perusahaan, atau email…" value="${esc(AEV.q)}"></div><div id="ae-list"></div>`
         : empty('Belum ada pendaftar', W ? 'Bagikan link form pendaftaran ke audiens, import CSV, atau tambah pendaftar satu per satu.' : 'Tim Communiverse belum memasukkan data pendaftar.', 'users')}</section>
-    <section class="section">${sectionHead('Analisis Singkat Pendaftaran', 'Dihitung otomatis dari isian form pendaftaran dan data member KULA.')}${analysisHtml(d.analysis)}</section>`;
+    <section class="section">${sectionHead('Registration Insights', 'Dihitung otomatis dari isian form pendaftaran dan data member KULA.')}${analysisHtml(d.analysis)}</section>`;
     const drawList = () => {
       const q = AEV.q.trim().toLowerCase();
       const l = R.filter(r => (AEV.tab === 'all' || r.decision === AEV.tab) && (!q || `${r.name} ${r.company} ${r.email} ${r.bg.member?.company || ''}`.toLowerCase().includes(q)));
-      $('#ae-list').innerHTML = l.length ? table([{ t: 'Pendaftar' }, { t: 'Asal' }, { t: 'Tahu dari / sumber' }, { t: 'Tier & poin' }, { t: 'Cek' }, { t: 'Status' }, { t: 'Kehadiran' }],
+      $('#ae-list').innerHTML = l.length ? table([{ t: 'Registrant' }, { t: 'Origin' }, { t: 'Heard from / source' }, { t: 'Tier & points' }, { t: 'Check' }, { t: 'Status' }, { t: 'Attendance' }],
         l.map(r => { const m = r.bg.member; return [
           `<b>${esc(r.name || m?.name || '—')}</b><div class="kpi-desc">${esc([r.job_role || m?.role, r.company || m?.company].filter(Boolean).join(' · ') || '—')}</div>`,
           `${regOrigin(r)}${regPlace(r) ? `<div class="kpi-desc" style="margin-top:4px">${icon('target')} ${esc(regPlace(r))}${r.origin ? '' : ' (data member)'}</div>` : ''}`, `${esc(r.heard_from || '—')}<div class="kpi-desc">${esc(r.source)}</div>`, m ? `${tierChip(m.tier)} <span class="num">${fmt(m.score)}</span>` : '—', regFlagsChip(r),
           `<span class="chip ${DECISION_CLS[r.decision]}">${esc(d.decisions[r.decision])}</span>${decisionButtons(r)}`,
-          r.decision !== 'approved' ? '<span class="muted">—</span>' : W ? `<select class="select sm" data-att="${r.reg_id}"><option value="" ${r.attended == null ? 'selected' : ''}>Belum diisi</option><option value="1" ${r.attended === true ? 'selected' : ''}>Hadir</option><option value="0" ${r.attended === false ? 'selected' : ''}>Tidak hadir</option></select>` : esc(r.attended == null ? 'Belum diisi' : r.attended ? 'Hadir' : 'Tidak hadir')]; }))
+          r.decision !== 'approved' ? '<span class="muted">—</span>' : W ? `<select class="select sm" data-att="${r.reg_id}"><option value="" ${r.attended == null ? 'selected' : ''}>Not set</option><option value="1" ${r.attended === true ? 'selected' : ''}>Attended</option><option value="0" ${r.attended === false ? 'selected' : ''}>Absent</option></select>` : esc(r.attended == null ? 'Belum diisi' : r.attended ? 'Hadir' : 'Tidak hadir')]; }))
         : `<div class="kpi-desc" style="padding:12px 0">Tidak ada pendaftar di tab ini.</div>`;
       $$('#ae-list tbody tr').forEach((tr, i) => { tr.classList.add('rowlink'); tr.onclick = ev => { if (ev.target.closest('button,select,a')) return; openBackground(l[i], d, load); }; });
       bindDecisions($('#ae-list'), d, load);
@@ -1539,21 +1573,21 @@ document.addEventListener('click', ev => {
   if (ev.target.closest('#fl-copy')) { const i = $('#fl-url'); i.select(); (navigator.clipboard?.writeText(i.value) || Promise.reject()).then(() => toast('Link form disalin'), () => { document.execCommand('copy'); toast('Link form disalin'); }); }
   if (ev.target.closest('[data-goto-form]')) { ev.preventDefault(); $('#ae-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 });
-const QTYPE = { text: 'Jawaban singkat', long: 'Paragraf', choice: 'Pilihan ganda (pilih satu)', multi: 'Kotak centang (boleh lebih dari satu)' };
+const QTYPE = { text: 'Short answer', long: 'Paragraph', choice: 'Multiple choice (one)', multi: 'Checkboxes (several)' };
 function openQuestionsModal(e, qs, reload) {
   const Q = qs.map(q => ({ ...q, options: [...(q.options || [])] }));
-  const m = openModal('Pertanyaan tambahan di form', '<div id="qe"></div><button class="btn ghost" type="button" id="qe-add">' + icon('plus') + ' Tambah pertanyaan</button>', {
+  const m = openModal('Extra form questions', '<div id="qe"></div><button class="btn ghost" type="button" id="qe-add">' + icon('plus') + ' Tambah pertanyaan</button>', {
     wide: true, sub: 'Nama, email, WhatsApp, asal kota, perusahaan, jabatan, dan "tahu event dari mana" sudah otomatis ada. Tambahkan pertanyaan khusus untuk event ini; jawabannya masuk ke analisis pendaftaran.',
     onSubmit: async () => { sync(); await post(`/api/app-events/${e.event_id}/form`, { questions: Q.map(q => ({ ...q, options: q.options.filter(Boolean) })) }); toast('Pertanyaan form tersimpan'); reload(); },
   });
   const sync = () => $$('.qe-row', m).forEach((r, i) => { Q[i].label = $('.qe-label', r).value; Q[i].type = $('.qe-type', r).value; Q[i].required = $('.qe-req', r).checked; Q[i].options = ($('.qe-opts', r)?.value || '').split('\n').map(x => x.trim()); });
   const draw = () => {
     $('#qe', m).innerHTML = Q.length ? Q.map((q, i) => `<div class="qe-row card flat"><div class="form-grid">
-      <label class="fld span2"><span>Pertanyaan ${i + 1}</span><input class="input qe-label" value="${esc(q.label)}" placeholder="mis. Topik apa yang paling ingin kamu bahas?"></label>
-      <label class="fld"><span>Jenis jawaban</span><select class="select qe-type">${Object.entries(QTYPE).map(([k, l]) => `<option value="${k}" ${q.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="fld qe-reqw"><span>&nbsp;</span><label class="ck-item"><input type="checkbox" class="qe-req" ${q.required ? 'checked' : ''}><span>Wajib diisi</span></label></label>
-      ${['choice', 'multi'].includes(q.type) ? `<label class="fld span2"><span>Pilihan jawaban (satu per baris)</span><textarea class="input qe-opts" rows="4">${esc(q.options.join('\n'))}</textarea></label>` : ''}
-      </div><button class="btn sm ghost" type="button" data-qe-del="${i}">Hapus pertanyaan</button></div>`).join('') : '<p class="kpi-desc">Belum ada pertanyaan tambahan.</p>';
+      <label class="fld span2"><span>Question ${i + 1}</span><input class="input qe-label" value="${esc(q.label)}" placeholder="mis. Topik apa yang paling ingin kamu bahas?"></label>
+      <label class="fld"><span>Answer type</span><select class="select qe-type">${Object.entries(QTYPE).map(([k, l]) => `<option value="${k}" ${q.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="fld qe-reqw"><span>&nbsp;</span><label class="ck-item"><input type="checkbox" class="qe-req" ${q.required ? 'checked' : ''}><span>Required</span></label></label>
+      ${['choice', 'multi'].includes(q.type) ? `<label class="fld span2"><span>Answer options (one per line)</span><textarea class="input qe-opts" rows="4">${esc(q.options.join('\n'))}</textarea></label>` : ''}
+      </div><button class="btn sm ghost" type="button" data-qe-del="${i}">Remove question</button></div>`).join('') : '<p class="kpi-desc">Belum ada pertanyaan tambahan.</p>';
     $$('.qe-type', m).forEach(s => s.onchange = () => { sync(); draw(); });
     $$('[data-qe-del]', m).forEach(b => b.onclick = () => { sync(); Q.splice(+b.dataset.qeDel, 1); draw(); });
   };
@@ -1564,118 +1598,296 @@ function openQuestionsModal(e, qs, reload) {
 // =====================================================================
 // ACTION CENTER
 // =====================================================================
-// Kept empty on purpose (owner request, 29 Nov 2026): follow-ups per member live on each member's profile.
-async function pageActions(view) {
-  setCrumbs([['Action Center', '#/actions']]);
-  view.innerHTML = `${pageHead('Operasional', 'Action Center', '')}
-  ${empty('Halaman ini sengaja dikosongkan', 'Tindak lanjut per member (misalnya mendorong naik tier) dilakukan langsung di halaman profil masing-masing anggota, bagian <b>Tindak Lanjut</b>.', 'check')}`;
+// =====================================================================
+// ACTION CENTER (CRM): follow-up per section + broadcast (owner feedback 29 Nov 2026)
+// =====================================================================
+const TEAM = ['Fuad', 'Gaby', 'Michelle', 'Raka', 'Jelia', 'Rinna', 'Biyooshi'];
+const CRM = { q: '', seg: '', status: '', owner: '', limit: 50, sub: 'inactive', aud: 'members:all', tpl: 'Halo {nickname}, ' };
+const waLink = (phone, text = '') => phone ? `https://wa.me/${String(phone).replace(/\D/g, '')}${text ? `?text=${encodeURIComponent(text)}` : ''}` : '';
+function downloadCsv(name, rows) {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+// one follow-up list: search + dropdown filters on one line, status / PIC / note per row, CSV export
+function crmList(box, d, section, rows, { title, desc, segFilter = true, empty: emptyText }) {
+  const F = d.followups, W = d.can_followup;
+  const fu = r => F[r.key] || {};
+  const owners = [...new Set([...TEAM, ...Object.values(F).map(x => x.owner).filter(Boolean)])];
+  box.innerHTML = `${sectionHead(title, desc)}
+    <div class="toolbar"><input class="input search" data-f="q" placeholder="Search name, company, email…" value="${esc(CRM.q)}">
+      ${segFilter ? `<select class="select" data-f="seg"><option value="">All segments</option>${SEGMENTS.map(x => `<option ${CRM.seg === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` : ''}
+      <select class="select" data-f="status"><option value="">All statuses</option>${d.statuses.map(x => `<option ${CRM.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+      <select class="select" data-f="owner"><option value="">All PIC</option><option value="-" ${CRM.owner === '-' ? 'selected' : ''}>No PIC yet</option>${owners.map(x => `<option ${CRM.owner === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <button class="btn ghost" type="button" data-export>${icon('upload')} Export CSV</button></div>
+    <div class="kpi-desc" data-count style="margin-bottom:10px"></div><div data-list></div>
+    <div style="text-align:center;margin-top:14px"><button class="btn ghost" type="button" data-more>Show more</button></div>
+    <datalist id="team-dl">${owners.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
+  const filtered = () => {
+    const q = CRM.q.trim().toLowerCase();
+    return rows.filter(r => (!CRM.seg || r.m?.segment === CRM.seg) && (!CRM.status || (fu(r).status || 'To do') === CRM.status)
+      && (!CRM.owner || (CRM.owner === '-' ? !fu(r).owner : fu(r).owner === CRM.owner))
+      && (!q || `${r.name} ${r.company || ''} ${r.email || ''} ${r.m?.company || ''}`.toLowerCase().includes(q)));
+  };
+  const draw = () => {
+    const l = filtered();
+    $('[data-count]', box).textContent = `${l.length} dari ${rows.length} · ${rows.filter(r => fu(r).status && fu(r).status !== 'To do').length} sudah ditindaklanjuti`;
+    $('[data-list]', box).innerHTML = l.length ? table([{ t: 'Name' }, { t: 'Context' }, { t: 'Contact' }, { t: 'Follow-up' }], l.slice(0, CRM.limit).map(r => {
+      const f = fu(r);
+      const who = r.m ? `<a class="link" href="#/member/${r.m.id}">${esc(r.m.name)}</a><div class="kpi-desc">${esc([r.m.role, r.m.company].filter(Boolean).join(' · '))}</div><div style="margin-top:4px">${segChip(r.m.segment)} ${r.m.tier ? tierChip(r.m.tier) : ''}</div>`
+        : `<b>${esc(r.name || '—')}</b><div class="kpi-desc">${esc(r.company || '')}</div>${r.link ? `<a class="link" href="${r.link}">${esc(r.linkText || 'Open')}</a>` : ''}`;
+      const contact = [r.phone ? `<a class="link" href="${waLink(r.phone)}" target="_blank" rel="noopener">WhatsApp</a> <span class="kpi-desc">${esc(r.phone)}</span>` : '', r.email ? `<a class="link" href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : ''].filter(Boolean).join('<br>') || '<span class="muted">—</span>';
+      const follow = W ? `<div class="fu" data-key="${esc(r.key)}"><select class="select sm" data-fu="status">${d.statuses.map(x => `<option ${(f.status || 'To do') === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+          <input class="input sm" data-fu="owner" list="team-dl" placeholder="PIC" value="${esc(f.owner || '')}"><input class="input sm fu-note" data-fu="note" placeholder="Catatan…" value="${esc(f.note || '')}"></div>${f.updated_at ? `<div class="kpi-desc">oleh ${esc(f.updated_by)} · ${tgl(f.updated_at)}</div>` : ''}`
+        : `<span class="chip">${esc(f.status || 'To do')}</span>${f.owner ? `<div class="kpi-desc">PIC: ${esc(f.owner)}</div>` : ''}${f.note ? `<div class="kpi-desc">${esc(f.note)}</div>` : ''}`;
+      return [who, r.context, contact, follow];
+    })) : empty('Tidak ada data', emptyText || 'Tidak ada yang cocok dengan filter ini.');
+    $('[data-more]', box).style.display = l.length > CRM.limit ? '' : 'none';
+    $$('.fu', box).forEach(el => {
+      const r = rows.find(x => x.key === el.dataset.key);
+      el.onchange = async () => {
+        const body = { section, member_id: r.m?.id || null, contact_name: r.name || r.m?.full || '', contact_email: r.email || '', contact_phone: r.phone || '',
+          status: $('[data-fu=status]', el).value, owner: $('[data-fu=owner]', el).value.trim(), note: $('[data-fu=note]', el).value.trim() };
+        try { await api(`/api/followups/${encodeURIComponent(r.key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          F[r.key] = { ...F[r.key], ...body, updated_by: S.user.username, updated_at: new Date().toISOString() }; toast('Follow-up tersimpan'); } catch (ex) { toast(ex.message); }
+      };
+    });
+  };
+  $$('[data-f]', box).forEach(el => el[el.tagName === 'INPUT' ? 'oninput' : 'onchange'] = () => { CRM[el.dataset.f] = el.value; CRM.limit = 50; draw(); });
+  $('[data-more]', box).onclick = () => { CRM.limit += 50; draw(); };
+  $('[data-export]', box).onclick = () => downloadCsv(`communiverse-${section}-${new Date().toISOString().slice(0, 10)}.csv`,
+    [['name', 'nickname', 'phone', 'email', 'company', 'segment', 'tier', 'context', 'status', 'pic', 'note'],
+      ...filtered().map(r => [r.m?.full || r.name, cleanNick(r.m?.full, r.m?.nick), r.phone, r.email, r.m?.company || r.company, r.m?.segment || '', r.m?.tier || '', r.plain || '', fu(r).status || 'To do', fu(r).owner || '', fu(r).note || ''])]);
+  draw();
+}
+const memberRowOf = (d, id, key, context, plain) => { const m = S.byId[id]; const c = d.contacts[id] || {}; return m ? { key, m, name: m.full, email: c.email, phone: c.phone, context, plain } : null; };
+
+async function pageActions(view, arg) {
+  await members();
+  const d = await api('/api/crm');
+  const sub = list => `<div class="sec-tabs sub">${list.map(t => `<a class="sec-tab ${t.id === CRM.sub ? 'on' : ''}" href="#/actions/engagement" data-sub="${t.id}">${esc(t.label)}<span class="count">${t.count}</span></a>`).join('')}</div>`;
+  const engagement = box => {
+    const lists = {
+      inactive: d.inactive.map(x => memberRowOf(d, x.id, `member:${x.id}:inactive`, `<b>${esc(x.suggest.action)}</b><div class="kpi-desc">${x.suggest.reasons.map(esc).join(' · ')}</div><span class="chip ${x.suggest.priority === 'Tinggi' ? 'bad' : x.suggest.priority === 'Sedang' ? 'warn' : ''}">Priority ${esc(x.suggest.priority)}</span>`, x.suggest.action)).filter(Boolean),
+      levelup: d.levelup.map(x => memberRowOf(d, x.id, `member:${x.id}:levelup`, `${tierChip(x.tier)} → ${tierChip(x.next)}<div class="kpi-desc" style="margin-top:4px">Skor ${x.score} · kurang <b>${x.gap} poin</b> — cukup 1× hadir activity atau 1 peran kontributor.</div>`, `${x.tier} -> ${x.next}, kurang ${x.gap} poin`)).filter(Boolean),
+      winback: d.winback.map(x => memberRowOf(d, x.id, `member:${x.id}:winback`, `<span class="chip bad">Churn ${tgl(x.churn)}</span>${x.exit_note ? `<div class="kpi-desc">"${esc(x.exit_note)}"</div>` : '<div class="kpi-desc">Tanyakan alasan keluar & masukan untuk komunitas.</div>'}`, `Churn ${x.churn}`)).filter(Boolean),
+    };
+    const tabs = [{ id: 'inactive', label: 'Inactive members', count: lists.inactive.length }, { id: 'levelup', label: 'Level-up candidates', count: lists.levelup.length }, { id: 'winback', label: 'Win-back (churned)', count: lists.winback.length }];
+    if (!lists[CRM.sub]) CRM.sub = 'inactive';
+    const desc = { inactive: 'Member yang belum pernah aktif (tidak pernah kirim pesan WA & tidak pernah hadir activity), dengan saran langkah dari jawaban registrasinya.', levelup: `Member yang kurang ≤ ${20} poin untuk naik ke tier berikutnya. Satu kali hadir activity atau satu peran kontributor sudah cukup.`, winback: 'Member yang tercatat keluar dari komunitas. Hubungi untuk tahu alasannya dan peluang kembali.' };
+    box.innerHTML = `${sub(tabs)}<div id="eng-body"></div>`;
+    $$('[data-sub]', box).forEach(a => a.onclick = e => { e.preventDefault(); CRM.sub = a.dataset.sub; CRM.limit = 50; engagement(box); });
+    crmList($('#eng-body', box), d, 'engagement', lists[CRM.sub], { title: tabs.find(t => t.id === CRM.sub).label, desc: desc[CRM.sub] });
+  };
+  const leads = box => crmList(box, d, 'leads', d.leads.map(x => ({ key: x.key, name: x.name, email: x.email, phone: x.phone, company: x.company,
+    context: `<b>${x.count} activity</b> · terakhir ${tgl(x.last)}<div class="kpi-desc">${x.activities.slice(0, 3).map(a => esc(a.name)).join(' · ')}${x.count > 3 ? ` +${x.count - 3}` : ''}</div><div class="kpi-desc">${esc(x.source.join(', '))}</div>`,
+    plain: `${x.count} activity, terakhir ${x.last}` })), { title: 'Non-member Leads', desc: 'Orang yang pernah mendaftar activity KULA tapi belum tercatat sebagai member (tidak cocok dengan email, nomor WA, atau nama di database registrasi). Satu baris per orang. Ajak bergabung ke KULA.', segFilter: false });
+  const activity = box => crmList(box, d, 'activity', d.activity.map(x => x.kind === 'Review registrants'
+    ? { key: x.key, name: x.activity, link: `#/ev/${x.event_id}`, linkText: 'Review registrants →', context: `<b>${esc(x.kind)}</b><div class="kpi-desc">${esc(x.text)}</div>`, plain: x.text }
+    : { ...(x.member_id && S.byId[x.member_id] ? { m: S.byId[x.member_id] } : {}), key: x.key, name: x.name, email: x.email, phone: x.phone, context: `<b>${esc(x.kind)}</b> · <a class="link" href="#/ev/${x.event_id}">${esc(x.activity)}</a><div class="kpi-desc">${esc(x.text)}</div>`, plain: `${x.kind}: ${x.activity}` }),
+    { title: 'Activity Follow-ups', desc: 'Tindak lanjut dari activity yang dikelola di aplikasi: pendaftar yang menunggu review, dan pendaftar yang sudah disetujui tapi tidak hadir.', segFilter: false, empty: 'Belum ada tindak lanjut dari activity aplikasi.' });
+  const checks = box => crmList(box, d, 'checks', d.checks.map(x => ({ ...(x.member_id && S.byId[x.member_id] ? { m: S.byId[x.member_id] } : { name: '—' }), key: `check:${x.action_id}`,
+    context: `<b>${esc(x.title)}</b><div class="kpi-desc">${esc(x.reason)}</div>`, plain: x.title })), { title: 'Data Checks', desc: 'Data yang perlu dikonfirmasi tim agar angka tetap akurat (misalnya kemungkinan churn yang belum tercatat).' });
+  return sectionPage(view, 'actions', 'Action Center', [
+    { id: 'engagement', label: 'Member Engagement', icon: 'rocket', count: d.inactive.length + d.levelup.length + d.winback.length, fn: engagement },
+    { id: 'leads', label: 'Non-member Leads', icon: 'users', count: d.leads.length, fn: leads },
+    { id: 'activity', label: 'Activity Follow-ups', icon: 'calendar', count: d.activity.length, fn: activity },
+    { id: 'checks', label: 'Data Checks', icon: 'alert', count: d.checks.length, fn: checks },
+    { id: 'broadcast', label: 'Broadcast', icon: 'chat', fn: box => broadcast(box, d) },
+  ], arg);
+}
+
+function broadcast(box, d) {
+  const active = S.members.filter(m => !m.churn);
+  const M = (list, why) => list.map(m => ({ name: m.full, nick: cleanNick(m.full, m.nick), company: m.company, ...(d.contacts[m.id] || {}), why }));
+  const AUD = [
+    ['members:all', 'All active members', () => M(active)],
+    ...SEGMENTS.map(sg => [`members:seg:${sg}`, `Segment: ${sg}`, () => M(active.filter(m => m.segment === sg))]),
+    ...TIERS.map(t => [`members:tier:${t}`, `Tier: ${t}`, () => M(active.filter(m => m.tier === t))]),
+    ['inactive', 'Inactive members', () => M(d.inactive.map(x => S.byId[x.id]).filter(Boolean))],
+    ['levelup', 'Level-up candidates', () => M(d.levelup.map(x => S.byId[x.id]).filter(Boolean))],
+    ['winback', 'Win-back (churned)', () => M(d.winback.map(x => S.byId[x.id]).filter(Boolean))],
+    ['leads', 'Non-member leads', () => d.leads.map(x => ({ name: x.name, nick: '', company: x.company, email: x.email, phone: x.phone }))],
+    ...d.app_events.flatMap(e => [[`act:${e.event_id}:approved`, `Activity: ${e.name} — approved`, () => e.registrants.filter(r => r.decision === 'approved').map(r => ({ name: r.name, nick: '', email: r.email, phone: r.phone }))],
+      [`act:${e.event_id}:all`, `Activity: ${e.name} — all registrants`, () => e.registrants.map(r => ({ name: r.name, nick: '', email: r.email, phone: r.phone }))]]),
+  ];
+  if (!AUD.some(a => a[0] === CRM.aud)) CRM.aud = AUD[0][0];
+  const fill = (tpl, r) => tpl.replace(/\{name\}/g, r.name || '').replace(/\{nickname\}/g, r.nick || (r.name || '').split(' ')[0]).replace(/\{first_name\}/g, (r.name || '').split(' ')[0]).replace(/\{company\}/g, r.company || '');
+  box.innerHTML = `${sectionHead('Broadcast', 'Pilih audiens, tulis pesan, lalu kirim per orang lewat WhatsApp atau export CSV untuk blast di CRM (mis. Mekari Qontak). Placeholder: {name}, {nickname}, {first_name}, {company}.')}
+    <div class="grid g-side"><div class="card"><div class="toolbar"><select class="select" id="bc-aud">${AUD.map(a => `<option value="${esc(a[0])}" ${a[0] === CRM.aud ? 'selected' : ''}>${esc(a[1])}</option>`).join('')}</select></div>
+      <label class="fld"><span>Message</span><textarea class="input" id="bc-tpl" rows="6">${esc(CRM.tpl)}</textarea></label>
+      <div class="kpi-desc" style="margin-top:8px">Preview untuk penerima pertama:</div><div class="quote" id="bc-prev"></div></div>
+      <div class="card"><div class="card-title">Recipients</div><div class="kpi-desc" id="bc-count" style="margin:6px 0 12px"></div>
+        <div class="head-actions"><button class="btn" type="button" id="bc-copy">Copy all messages</button><button class="btn ghost" type="button" id="bc-csv">${icon('upload')} Export CSV</button></div>
+        <p class="kpi-desc" style="margin-top:12px">Kirim massal otomatis butuh WhatsApp Business API (mis. Mekari Qontak). Lihat docs/MEKARI_QONTAK_INTEGRATION.md.</p></div></div>
+    <div id="bc-list" style="margin-top:16px"></div>`;
+  const draw = () => {
+    const rs = AUD.find(a => a[0] === CRM.aud)[2](), tpl = CRM.tpl;
+    const withPhone = rs.filter(r => r.phone);
+    $('#bc-count').textContent = `${rs.length} penerima · ${withPhone.length} punya nomor WhatsApp · ${rs.length - withPhone.length} tanpa nomor`;
+    $('#bc-prev').textContent = rs[0] ? fill(tpl, rs[0]) : '—';
+    $('#bc-list').innerHTML = rs.length ? table([{ t: 'Name' }, { t: 'WhatsApp' }, { t: 'Email' }, { t: '' }], rs.slice(0, 300).map(r => [esc(r.nick ? `${r.name} (${r.nick})` : r.name), esc(r.phone || '—'), esc(r.email || '—'),
+      r.phone ? `<a class="btn sm" href="${waLink(r.phone, fill(tpl, r))}" target="_blank" rel="noopener">Send via WhatsApp</a>` : '<span class="muted">tanpa nomor</span>'])) + (rs.length > 300 ? `<p class="kpi-desc">Menampilkan 300 pertama; export CSV berisi semua ${rs.length}.</p>` : '') : empty('Audiens kosong', 'Pilih audiens lain.');
+    $('#bc-copy').onclick = () => { navigator.clipboard?.writeText(rs.map(r => `${r.name} (${r.phone || '-'}):\n${fill(tpl, r)}`).join('\n\n')).then(() => toast('Semua pesan disalin'), () => toast('Gagal menyalin')); };
+    $('#bc-csv').onclick = () => downloadCsv(`broadcast-${CRM.aud.replace(/\W+/g, '-')}.csv`, [['name', 'nickname', 'phone', 'email', 'message'], ...rs.map(r => [r.name, r.nick, r.phone, r.email, fill(tpl, r)])]);
+  };
+  $('#bc-aud').onchange = e => { CRM.aud = e.target.value; draw(); };
+  $('#bc-tpl').oninput = e => { CRM.tpl = e.target.value; draw(); };
+  draw();
 }
 
 // =====================================================================
 // DATA & SUMBER
 // =====================================================================
+// Data & Sources: living documents (published Google Sheets) + data quality, one section at a time
+async function pageDataHub(view, arg) {
+  return sectionPage(view, 'data', 'Data & Sources', [
+    { id: 'living', label: 'Living Documents', icon: 'file', fn: pageLiving },
+    { id: 'quality', label: 'Data Quality & Audit', icon: 'database', fn: pageData },
+  ], arg);
+}
+async function pageLiving(box) {
+  const d = await api('/api/livedocs');
+  const L = d.last;
+  const list = (rows, f) => rows.length ? `<div class="tbl-wrap" style="max-height:320px;overflow:auto"><table class="tbl"><tbody>${rows.map(r => `<tr><td>${f(r)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="kpi-desc">Tidak ada.</div>';
+  box.innerHTML = `${sectionHead('Living Documents', 'Google Sheets yang terus diperbarui tim KULA (registrasi member & Master Event). Sync mengambil versi terbaru lalu mencocokkannya dengan database aplikasi, supaya setiap entitas bisa dicek silang. Database baru berubah setelah kamu menekan Apply.',
+    d.can_sync ? `<div class="head-actions"><button class="btn" type="button" id="ld-sync">${icon('upload')} Sync now</button></div>` : '')}
+    <div class="grid g2" style="margin-bottom:16px">
+      <div class="card"><span class="kpi-ico">${icon('users')}</span><h3 style="margin-top:12px">Member registration</h3><p class="kpi-desc">Respons Google Form pendaftaran KULA (sheet terpublikasi).</p><a class="link" href="${esc(d.sources.members)}" target="_blank" rel="noopener">Open source</a></div>
+      <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">Master Event</h3><p class="kpi-desc">Satu tab per activity: pendaftar & kehadiran.</p><a class="link" href="${esc(d.sources.activities)}" target="_blank" rel="noopener">Open source</a></div>
+    </div>
+    ${!L ? empty('Belum pernah sync', d.can_sync ? 'Klik <b>Sync now</b> untuk mengambil versi terbaru dan melihat hasil crosscheck.' : 'Minta owner, developer, atau community manager menjalankan sync.', 'file') : `
+    <p class="kpi-desc">Sync terakhir: <b>${esc(L.at.replace('T', ' '))}</b> oleh ${esc(L.by)}.</p>
+    <div class="grid g4" style="margin:12px 0 16px">
+      ${kpi({ label: 'Rows in sheet', value: fmt(L.members.remote_rows), ico: 'file', desc: L.members.last_import ? `Import terakhir: ${fmt(L.members.last_import.row_count)} baris (${tgl(L.members.last_import.imported_at)})` : '' })}
+      ${kpi({ label: 'Eligible in sheet', value: fmt(L.members.remote_eligible), ico: 'users', desc: `Database aktif: ${fmt(L.members.db_active)} (yang punya email)` })}
+      ${kpi({ label: 'New eligible', value: fmt(L.members.new_eligible.length), ico: 'plus', color: 'var(--good)', desc: 'Eligible di sheet, belum aktif di database' })}
+      ${kpi({ label: 'Activity tabs', value: fmt(L.activities.remote_tabs), ico: 'calendar', color: L.activities.unmapped.length ? 'var(--warn)' : null, desc: `${L.activities.mapped} sudah dipetakan · ${L.activities.unmapped.length} belum` })}
+    </div>
+    <div class="grid g2">
+      <div class="card"><div class="card-head"><div><div class="card-title">New eligible members (${L.members.new_eligible.length})</div><div class="card-sub">Masuk database setelah Apply</div></div>${d.can_sync && L.members.new_eligible.length ? `<button class="btn" type="button" id="ld-apply">Apply to database</button>` : ''}</div>
+        ${list(L.members.new_eligible, r => `<b>${esc(r.name || '—')}</b> <span class="kpi-desc">${esc(r.email)}${r.known ? ' · pernah tercatat, saat ini nonaktif' : ''}</span>`)}</div>
+      <div class="card"><div class="card-title">No longer eligible (${L.members.no_longer_eligible.length})</div><div class="card-sub" style="margin-bottom:10px">Aktif di database, tapi tidak lagi Eligibility = TRUE di sheet. Akan dinonaktifkan saat Apply.</div>
+        ${list(L.members.no_longer_eligible, r => `<b>${esc(r.name)}</b> <span class="kpi-desc">${esc(r.email)}</span>`)}</div>
+      <div class="card"><div class="card-title">Activity tabs not mapped yet (${L.activities.unmapped.length})</div><div class="card-sub" style="margin-bottom:10px">Tab di Master Event yang belum dihubungkan ke pipeline kehadiran (perlu dipetakan developer di events_build.py).</div>
+        ${list(L.activities.unmapped, t => `${esc(t.name)} <span class="kpi-desc">gid ${esc(t.gid)}${L.activities.new_since_local_copy.some(x => x.gid === t.gid) ? ' · <b>baru</b>' : ''}</span>`)}</div>
+    </div>`}`;
+  const run = async (op, btn, msg) => {
+    btn.disabled = true; btn.textContent = op === 'sync' ? 'Syncing…' : 'Applying…';
+    try { const r = await api(`/api/livedocs/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); resetData(); toast(msg(r)); route(); }
+    catch (ex) { toast(ex.message); btn.disabled = false; btn.textContent = op === 'sync' ? 'Sync now' : 'Apply to database'; }
+  };
+  if ($('#ld-sync', box)) $('#ld-sync', box).onclick = e => run('sync', e.currentTarget, () => 'Sync selesai');
+  if ($('#ld-apply', box)) $('#ld-apply', box).onclick = e => { if (confirm('Terapkan registrasi terbaru ke database? Member baru eligible ditambahkan; yang tidak eligible lagi dinonaktifkan.')) run('apply', e.currentTarget, r => `Diterapkan: ${r.accepted ?? 0} member eligible`); };
+}
+
 async function pageData(view) {
   await members();
   const q = await api('/api/quality');
-  setCrumbs([['Data & Sumber', '#/data']]);
   const c = q.checks;
   const mcount = k => q.links.filter(x => x.method === k).length;
   const METHOD_CHIP = { exact: 'good', token: '', firstname: 'warn', company: '', nickname: '', ambiguous: 'warn', none: 'bad' };
   view.innerHTML = `
-  ${pageHead('Operasional', 'Data &amp; Sumber', 'Dari mana data aplikasi ini berasal, seberapa bersih datanya, dan bagaimana nama di laporan dicocokkan ke database member. Semua data disimpan dan diproses lokal.')}
+  ${pageHead('Operations', 'Data Quality &amp; Audit', 'Dari mana data aplikasi ini berasal, seberapa bersih datanya, dan bagaimana nama di laporan dicocokkan ke database member. Semua data disimpan dan diproses lokal.')}
   <div class="grid g4">
-    <div class="card"><span class="kpi-ico">${icon('file')}</span><h3 style="margin-top:12px">Database registrasi</h3><p class="kpi-desc">Google Form pendaftaran KULA (versi 14 Nov). 734 baris; ${c.eligible} lolos seleksi (Eligibility = TRUE) dan menjadi dasar profil member.</p></div>
-    <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">Export WhatsApp 4 grup</h3><p class="kpi-desc">General, HR, Marketers, Entrepreneur — export 8 Nov 2026 (${q.validation.wa ? fmt(q.validation.wa.kinds.message + q.validation.wa.kinds.media + q.validation.wa.kinds.deleted) : '—'} baris chat, ${q.validation.wa ? esc(q.validation.wa.from.slice(0, 10)) : ''} s/d ${q.validation.wa ? esc(q.validation.wa.to.slice(0, 10)) : ''}). Export 1 Sep, 3 Okt, dan Mei dipakai untuk membuktikan kelengkapannya.</p></div>
+    <div class="card"><span class="kpi-ico">${icon('file')}</span><h3 style="margin-top:12px">Registration database</h3><p class="kpi-desc">Google Form pendaftaran KULA (versi 14 Nov). 734 baris; ${c.eligible} lolos seleksi (Eligibility = TRUE) dan menjadi dasar profil member.</p></div>
+    <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">WhatsApp export, 4 groups</h3><p class="kpi-desc">General, HR, Marketers, Entrepreneur — export 8 Nov 2026 (${q.validation.wa ? fmt(q.validation.wa.kinds.message + q.validation.wa.kinds.media + q.validation.wa.kinds.deleted) : '—'} baris chat, ${q.validation.wa ? esc(q.validation.wa.from.slice(0, 10)) : ''} s/d ${q.validation.wa ? esc(q.validation.wa.to.slice(0, 10)) : ''}). Export 1 Sep, 3 Okt, dan Mei dipakai untuk membuktikan kelengkapannya.</p></div>
     <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">Master Event & Feedback</h3><p class="kpi-desc">Sheet Master Event (36 tab, satu per event) yang dipublikasikan tim — dibaca dari alamat di KULA Community Intelligence OS. Master Feedback: 76 respons bernama.</p></div>
     <div class="card"><span class="kpi-ico">${icon('book')}</span><h3 style="margin-top:12px">7 deck Monthly Meeting</h3><p class="kpi-desc">April–Oktober 2026: tren health score, jumlah member, tier, churn, kontributor. Laporan HTML Oktober untuk rincian segmen. Setiap angka menyimpan halamannya.</p></div>
   </div>
 
-  <section class="section">${sectionHead('Validasi terhadap Laporan Oktober', 'Poin, tier, dan kehadiran dihitung ulang dari data mentah lalu dibandingkan dengan angka yang dipresentasikan. Selisih tidak disembunyikan.')}
-    ${table([{ t: 'Ukuran' }, { t: 'Hitung ulang dari data mentah', r: true }, { t: 'Laporan', r: true }, { t: 'Hasil' }], q.validation.rows.map(v => [esc(v.metric), fmt(v.raw), fmt(v.report), v.raw === v.report ? `<span class="chip good">${esc(v.unit || 'Sama')}</span>` : `<span class="chip warn">Selisih ${v.raw - v.report > 0 ? '+' : ''}${v.raw - v.report}</span>`]))}
+  <section class="section">${sectionHead('Validation Against the October Report', 'Poin, tier, dan kehadiran dihitung ulang dari data mentah lalu dibandingkan dengan angka yang dipresentasikan. Selisih tidak disembunyikan.')}
+    ${table([{ t: 'Size' }, { t: 'Recomputed from raw data', r: true }, { t: 'Report', r: true }, { t: 'Result' }], q.validation.rows.map(v => [esc(v.metric), fmt(v.raw), fmt(v.report), v.raw === v.report ? `<span class="chip good">${esc(v.unit || 'Sama')}</span>` : `<span class="chip warn">Selisih ${v.raw - v.report > 0 ? '+' : ''}${v.raw - v.report}</span>`]))}
     <div class="grid g2" style="margin-top:16px">
       ${callout('<strong>Aturan poin yang terbukti sama dengan laporan:</strong> 1 poin per baris chat di grup WhatsApp KULA (teks, media, maupun pesan yang kemudian dihapus) + 20 poin per event yang dihadiri. Untuk KULA Talks F&amp;B (22 Mei), HR Talks &amp; Connect (12 Jun), dan Workshop Building Clarity (18 Jul) laporan memakai kolom Qualified; event yang tab-nya tidak punya kolom kehadiran (2 webinar, RTM Running, Pickle, Boardgame) dihitung dari semua pendaftar.', 'good', 'check')}
       ${callout('<strong>Selisih 1 orang</strong> di Observer (86 vs 87) dan pengirim pesan (320 vs 321) kemungkinan satu member yang ditautkan tim secara manual — misalnya pendaftar on-the-spot tanpa email/nomor. <strong>Passive</strong> berbeda karena basis: laporan memakai 475 member yang sudah onboard ke grup (data Master CRM), aplikasi memakai semua member eligible yang belum churn.', 'warn', 'alert')}
     </div>
-    ${q.validation.wa ? `<h3 style="margin:22px 0 10px">Kelengkapan export WhatsApp</h3>${table([{ t: 'Export pembanding' }, { t: 'Format' }, { t: 'Baris chat', r: true }, { t: 'Baris export 8 Nov di hari yang sama', r: true }, { t: 'Kesimpulan' }], Object.entries(q.validation.wa.checks).map(([k, v]) => [esc(k), esc(v.format), fmt(v.chat_lines), fmt(v.canonical_same_days), v.days_where_older_has_more ? `<span class="chip warn">iOS menulis "joined/pinned/added" sebagai pesan</span>` : '<span class="chip good">Tercakup 100%</span>']))}` : ''}
-    ${Object.keys(q.validation.unlinked_senders).length ? `<h3 style="margin:22px 0 10px">Pengirim WhatsApp yang tidak tertaut ke member eligible</h3>${table([{ t: 'Nama kontak / nomor di WhatsApp' }, { t: 'Baris chat', r: true }], Object.entries(q.validation.unlinked_senders).map(([k, v]) => [esc(k), fmt(v)]))}<p class="kpi-desc" style="margin-top:6px">Sebagian terdaftar dengan Eligibility FALSE atau tidak ada di form registrasi. Pesannya tidak dihitung ke poin member mana pun.</p>` : ''}
-    ${q.validation.conflicts.length ? `<h3 style="margin:22px 0 10px">Pendaftaran event dengan email milik member lain</h3>${table([{ t: 'Event' }, { t: 'Nama di sheet' }, { t: 'Keputusan' }], q.validation.conflicts.map(x => [esc(`${x.event} (${tgl(x.date)})`), esc(x.name), esc(x.method)]))}` : ''}
+    ${q.validation.wa ? `<h3 style="margin:22px 0 10px">WhatsApp export completeness</h3>${table([{ t: 'Comparison export' }, { t: 'Format' }, { t: 'Chat lines', r: true }, { t: 'Lines in 8 Nov export, same day', r: true }, { t: 'Conclusion' }], Object.entries(q.validation.wa.checks).map(([k, v]) => [esc(k), esc(v.format), fmt(v.chat_lines), fmt(v.canonical_same_days), v.days_where_older_has_more ? `<span class="chip warn">iOS menulis "joined/pinned/added" sebagai pesan</span>` : '<span class="chip good">100% covered</span>']))}` : ''}
+    ${Object.keys(q.validation.unlinked_senders).length ? `<h3 style="margin:22px 0 10px">WhatsApp senders not linked to an eligible member</h3>${table([{ t: 'WhatsApp contact / number' }, { t: 'Chat lines', r: true }], Object.entries(q.validation.unlinked_senders).map(([k, v]) => [esc(k), fmt(v)]))}<p class="kpi-desc" style="margin-top:6px">Sebagian terdaftar dengan Eligibility FALSE atau tidak ada di form registrasi. Pesannya tidak dihitung ke poin member mana pun.</p>` : ''}
+    ${q.validation.conflicts.length ? `<h3 style="margin:22px 0 10px">Registrations using another member's email</h3>${table([{ t: 'Activity' }, { t: 'Name in sheet' }, { t: 'Decision' }], q.validation.conflicts.map(x => [esc(`${x.event} (${tgl(x.date)})`), esc(x.name), esc(x.method)]))}` : ''}
   </section>
-  <section class="section">${sectionHead('Kualitas Data Registrasi', 'Masalah yang ditemukan di database member. Tidak ada yang diperbaiki diam-diam; semuanya ditandai untuk dicek tim.')}
+  <section class="section">${sectionHead('Registration Data Quality', 'Masalah yang ditemukan di database member. Tidak ada yang diperbaiki diam-diam; semuanya ditandai untuk dicek tim.')}
     <div class="grid g4">
-      ${kpi({ label: 'Tanpa email', value: c.no_email, ico: 'alert', color: 'var(--warn)' })}${kpi({ label: 'Nomor WA duplikat', value: c.dup_phone, ico: 'alert', color: 'var(--bad)', desc: 'Tidak digabung otomatis' })}
-      ${kpi({ label: 'Provinsi tidak valid', value: c.bad_province, ico: 'alert', color: 'var(--warn)', desc: 'Kolom form tampak bergeser' })}${kpi({ label: 'Pengalaman tidak valid', value: c.bad_exp, ico: 'alert', color: 'var(--warn)', desc: 'Kolom form tampak bergeser' })}
+      ${kpi({ label: 'No email', value: c.no_email, ico: 'alert', color: 'var(--warn)' })}${kpi({ label: 'Duplicate WA numbers', value: c.dup_phone, ico: 'alert', color: 'var(--bad)', desc: 'Tidak digabung otomatis' })}
+      ${kpi({ label: 'Invalid province', value: c.bad_province, ico: 'alert', color: 'var(--warn)', desc: 'Kolom form tampak bergeser' })}${kpi({ label: 'Invalid experience', value: c.bad_exp, ico: 'alert', color: 'var(--warn)', desc: 'Kolom form tampak bergeser' })}
     </div>
-    ${q.dup_phone.length ? `<h3 style="margin:22px 0 10px">Nomor WhatsApp yang dipakai lebih dari satu member</h3>${table([{ t: 'Nama' }, { t: 'Email' }, { t: 'Nomor' }, { t: 'Segmen' }], q.dup_phone.map(x => [esc(x.name), esc(x.email || '—'), esc(x.phone), segChip(x.segment)]), { links: q.dup_phone.map(x => `#/member/${x.id}`) })}` : ''}
+    ${q.dup_phone.length ? `<h3 style="margin:22px 0 10px">WhatsApp numbers used by more than one member</h3>${table([{ t: 'Name' }, { t: 'Email' }, { t: 'Number' }, { t: 'Segment' }], q.dup_phone.map(x => [esc(x.name), esc(x.email || '—'), esc(x.phone), segChip(x.segment)]), { links: q.dup_phone.map(x => `#/member/${x.id}`) })}` : ''}
   </section>
-  <section class="section">${sectionHead('Status Grup WhatsApp vs Daftar Churn', 'Pemberitahuan sistem di export WhatsApp dibandingkan dengan daftar churn resmi (PDF). Daftar churn resmi tidak diubah; selisihnya ditandai untuk dicek tim.')}
+  <section class="section">${sectionHead('WhatsApp Group Status vs Churn List', 'Pemberitahuan sistem di export WhatsApp dibandingkan dengan daftar churn resmi (PDF). Daftar churn resmi tidak diubah; selisihnya ditandai untuk dicek tim.')}
     <div class="grid g2">
-      ${kpi({ label: 'Keluar dari General, tidak di daftar churn', value: q.wa_presence.filter(x => x.code === 'keluar_general').length, ico: 'out', color: 'var(--bad)', desc: 'Tercatat left/removed dari grup General dan tidak tercatat masuk lagi' })}
-      ${kpi({ label: 'Belum tercatat di grup WhatsApp', value: q.wa_presence.filter(x => x.code === 'tidak_tercatat').length, ico: 'alert', color: 'var(--warn)', desc: 'Eligible, belum churn, tidak pernah join/request/kirim pesan — kemungkinan belum onboard' })}
+      ${kpi({ label: 'Left General, not in churn list', value: q.wa_presence.filter(x => x.code === 'keluar_general').length, ico: 'out', color: 'var(--bad)', desc: 'Tercatat left/removed dari grup General dan tidak tercatat masuk lagi' })}
+      ${kpi({ label: 'Not in WhatsApp groups', value: q.wa_presence.filter(x => x.code === 'tidak_tercatat').length, ico: 'alert', color: 'var(--warn)', desc: 'Eligible, belum churn, tidak pernah join/request/kirim pesan — kemungkinan belum onboard' })}
     </div>
-    <div style="margin-top:16px">${table([{ t: 'Nama' }, { t: 'Segmen' }, { t: 'Status di WhatsApp' }, { t: 'Pesan terakhir' }], q.wa_presence.sort((a, b) => a.code.localeCompare(b.code) || (a.date || '').localeCompare(b.date || '')).map(x => [`<b>${esc(x.name)}</b>`, segChip(x.segment), x.code === 'keluar_general' ? `<span class="chip bad">${esc(x.label)}</span>${x.messages_after ? ' <span class="chip warn">masih ada pesan sesudahnya</span>' : ''}` : `<span class="chip warn">${esc(x.label)}</span>`, x.last_message ? tgl(x.last_message) : '—']), { links: q.wa_presence.map(x => `#/member/${x.id}`) })}</div>
+    <div style="margin-top:16px">${table([{ t: 'Name' }, { t: 'Segment' }, { t: 'WhatsApp status' }, { t: 'Last message' }], q.wa_presence.sort((a, b) => a.code.localeCompare(b.code) || (a.date || '').localeCompare(b.date || '')).map(x => [`<b>${esc(x.name)}</b>`, segChip(x.segment), x.code === 'keluar_general' ? `<span class="chip bad">${esc(x.label)}</span>${x.messages_after ? ' <span class="chip warn">still messaged after</span>' : ''}` : `<span class="chip warn">${esc(x.label)}</span>`, x.last_message ? tgl(x.last_message) : '—']), { links: q.wa_presence.map(x => `#/member/${x.id}`) })}</div>
     <div style="margin-top:12px">${callout(`<strong>Kolom "Group" di database registrasi belum bisa dipakai</strong> sebagai penanda masuk grup WhatsApp: ${Object.entries(q.group_column).map(([k, v]) => `${esc(k)} = ${v}`).join(', ')} member, padahal ratusan member bernilai FALSE terbukti aktif di grup. Artinya kolom ini perlu dikonfirmasi tim.`, 'warn', 'alert')}</div>
   </section>
-  ${q.segment_conflicts?.length ? `<section class="section">${sectionHead('Segmen Berbeda antara Database dan WhatsApp', 'Segmen yang dipilih saat registrasi dibandingkan dengan kode segmen (MK/HR/BO) di nama kontak WhatsApp. Aplikasi memakai segmen database; tim perlu memastikan mana yang benar.')}${table([{ t: 'Nama' }, { t: 'Segmen di database' }, { t: 'Kode di kontak WA' }, { t: 'Nama kontak' }], q.segment_conflicts.map(x => [`<b>${esc(x.name)}</b>`, segChip(x.db_segment), segChip(x.wa_segment), `<span class="small">${esc(x.contact)}</span>`]), { links: q.segment_conflicts.map(x => `#/member/${x.id}`) })}</section>` : ''}
-  <section class="section">${sectionHead('Konflik Data Churn', 'Catatan tim di database dibandingkan dengan daftar churn resmi di PDF.')}
-    ${table([{ t: 'Nama' }, { t: 'Segmen' }, { t: 'Catatan tim' }, { t: 'Churn di PDF' }, { t: 'Status' }], q.exits.map(x => [`<b>${esc(x.name)}</b>`, segChip(x.segment), esc(x.note), x.churn ? tgl(x.churn) : '—', x.churn ? '<span class="chip good">Konsisten</span>' : '<span class="chip bad">Tidak ada di PDF</span>']), { links: q.exits.map(x => `#/member/${x.id}`) })}
+  ${q.segment_conflicts?.length ? `<section class="section">${sectionHead('Segment Mismatch: Database vs WhatsApp', 'Segmen yang dipilih saat registrasi dibandingkan dengan kode segmen (MK/HR/BO) di nama kontak WhatsApp. Aplikasi memakai segmen database; tim perlu memastikan mana yang benar.')}${table([{ t: 'Name' }, { t: 'Segment in database' }, { t: 'Code in WA contact' }, { t: 'Contact name' }], q.segment_conflicts.map(x => [`<b>${esc(x.name)}</b>`, segChip(x.db_segment), segChip(x.wa_segment), `<span class="small">${esc(x.contact)}</span>`]), { links: q.segment_conflicts.map(x => `#/member/${x.id}`) })}</section>` : ''}
+  <section class="section">${sectionHead('Churn Data Conflicts', 'Catatan tim di database dibandingkan dengan daftar churn resmi di PDF.')}
+    ${table([{ t: 'Name' }, { t: 'Segment' }, { t: 'Team note' }, { t: 'Churn in PDF' }, { t: 'Status' }], q.exits.map(x => [`<b>${esc(x.name)}</b>`, segChip(x.segment), esc(x.note), x.churn ? tgl(x.churn) : '—', x.churn ? '<span class="chip good">Consistent</span>' : '<span class="chip bad">Not in PDF</span>']), { links: q.exits.map(x => `#/member/${x.id}`) })}
   </section>
-  <section class="section">${sectionHead('Pencocokan Nama ke Member', 'Laporan dan PDF hanya menulis nama. Setiap nama dicocokkan ke database dengan aturan ketat; tautan yang lemah ditandai untuk dikonfirmasi.')}
+  <section class="section">${sectionHead('Name Matching to Members', 'Laporan dan PDF hanya menulis nama. Setiap nama dicocokkan ke database dengan aturan ketat; tautan yang lemah ditandai untuk dikonfirmasi.')}
     <div class="grid g4" style="margin-bottom:16px">
-      ${kpi({ label: 'Nama lengkap sama persis', value: mcount('exact'), ico: 'check', color: 'var(--good)' })}${kpi({ label: 'Semua kata nama cocok', value: mcount('token') + mcount('company') + mcount('nickname'), ico: 'check' })}
-      ${kpi({ label: 'Nama depan saja', value: mcount('firstname'), ico: 'alert', color: 'var(--warn)', desc: 'Tertaut, perlu konfirmasi tim' })}${kpi({ label: 'Ambigu / tidak ditemukan', value: mcount('ambiguous') + mcount('none'), ico: 'alert', color: 'var(--bad)', desc: 'Tidak ditautkan' })}
+      ${kpi({ label: 'Exact full name', value: mcount('exact'), ico: 'check', color: 'var(--good)' })}${kpi({ label: 'All name words match', value: mcount('token') + mcount('company') + mcount('nickname'), ico: 'check' })}
+      ${kpi({ label: 'First name only', value: mcount('firstname'), ico: 'alert', color: 'var(--warn)', desc: 'Tertaut, perlu konfirmasi tim' })}${kpi({ label: 'Ambiguous / not found', value: mcount('ambiguous') + mcount('none'), ico: 'alert', color: 'var(--bad)', desc: 'Tidak ditautkan' })}
     </div>
-    ${table([{ t: 'Nama di sumber' }, { t: 'Konteks' }, { t: 'Sumber' }, { t: 'Cara dicocokkan' }, { t: 'Member' }], q.links.map(x => [esc(x.name), esc({ tier: 'Tier', churn: 'Churn', contributor: 'Kontributor', top10_aug: 'Top 10 Agu' }[x.kind] || x.kind), `<span class="small">${esc(x.source)}</span>`, `<span class="chip ${METHOD_CHIP[x.method] || ''}">${esc(x.method_label)}</span>`, x.linked.map(l => `<a class="link" href="#/member/${l.id}">${esc(l.name)}</a>`).join(', ') || '—']))}
+    ${table([{ t: 'Name in source' }, { t: 'Context' }, { t: 'Source' }, { t: 'Match method' }, { t: 'Member' }], q.links.map(x => [esc(x.name), esc({ tier: 'Tier', churn: 'Churn', contributor: 'Kontributor', top10_aug: 'Top 10 Agu' }[x.kind] || x.kind), `<span class="small">${esc(x.source)}</span>`, `<span class="chip ${METHOD_CHIP[x.method] || ''}">${esc(x.method_label)}</span>`, x.linked.map(l => `<a class="link" href="#/member/${l.id}">${esc(l.name)}</a>`).join(', ') || '—']))}
   </section>
-  ${canEdit() ? `<section class="section">${sectionHead('Import Data Baru', 'File yang sama tidak akan terimpor dua kali. Setiap import tercatat di jejak audit.')}
+  ${can('import') ? `<section class="section">${sectionHead('Import New Data', 'File yang sama tidak akan terimpor dua kali. Setiap import tercatat di jejak audit.')}
     <div class="grid g2">
-      <div class="card"><span class="kpi-ico">${icon('upload')}</span><h3 style="margin-top:12px">Registrasi member (CSV)</h3><p class="kpi-desc">Export Google Form pendaftaran KULA.</p><input type="file" accept=".csv" id="up-members" class="input" style="width:100%;margin-top:8px"></div>
-      <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">Export chat WhatsApp</h3><p class="kpi-desc">Diolah lewat pipeline yang tervalidasi, bukan upload di sini: taruh file export (.zip/.txt) di folder data, lalu jalankan <code>wa_build.py</code> dan restart server. Hasilnya otomatis dibandingkan dengan export sebelumnya dan laporan bulanan (lihat HANDOFF.md).</p></div>
+      <div class="card"><span class="kpi-ico">${icon('upload')}</span><h3 style="margin-top:12px">Member registration (CSV)</h3><p class="kpi-desc">Export Google Form pendaftaran KULA.</p><input type="file" accept=".csv" id="up-members" class="input" style="width:100%;margin-top:8px"></div>
+      <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">WhatsApp chat export</h3><p class="kpi-desc">Diolah lewat pipeline yang tervalidasi, bukan upload di sini: taruh file export (.zip/.txt) di folder data, lalu jalankan <code>wa_build.py</code> dan restart server. Hasilnya otomatis dibandingkan dengan export sebelumnya dan laporan bulanan (lihat HANDOFF.md).</p></div>
     </div>
     <div style="margin-top:12px">${callout('Import <strong>master absensi event</strong> akan diaktifkan setelah contoh file sheet Master Event tersedia, agar kolom hadir/tidak hadir tidak ditebak.', 'warn')}</div>
   </section>
-  ` : ''}<section class="section">${sectionHead('Jejak Audit', 'Riwayat import dan perubahan yang dilakukan di aplikasi.')}
-    ${table([{ t: 'Waktu' }, { t: 'Oleh' }, { t: 'Aksi' }, { t: 'Detail' }], q.audit.slice(0, 30).map(a => [esc(a.created_at.replace('T', ' ')), esc(a.actor), esc(a.action), `<span class="small muted">${esc(a.details_json)}</span>`]))}
+  ` : ''}<section class="section">${sectionHead('Audit Trail', 'Riwayat import dan perubahan yang dilakukan di aplikasi.')}
+    ${table([{ t: 'Time' }, { t: 'By' }, { t: 'Action' }, { t: 'Detail' }], q.audit.slice(0, 30).map(a => [esc(a.created_at.replace('T', ' ')), esc(a.actor), esc(a.action), `<span class="small muted">${esc(a.details_json)}</span>`]))}
   </section>`;
   const up = (id, kind) => $(id).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const r = await api(`/api/import/${kind}`, { method: 'POST', headers: { 'x-filename': f.name }, body: await f.arrayBuffer() }); resetData(); toast(r.status === 'already_imported' ? 'File ini sudah pernah diimpor' : 'Import berhasil'); route(); }
     catch (err) { toast(`Gagal: ${err.message}`); }
   };
-  if (canEdit()) up('#up-members', 'members');
+  if (can('import')) up('#up-members', 'members');
 }
 
 // =====================================================================
 // METODOLOGI & CATATAN
 // =====================================================================
+const TIER_SYSTEM = () => `<section class="section">${sectionHead('2. Points &amp; Tier System', 'Skor = (20 × event yang dihadiri) + (20 × peran kontributor) + (1 × pesan WA). Dihitung kumulatif sejak awal, bukan per bulan.')}
+    <div class="grid g3">
+      <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">1 point per message</h3><p class="kpi-desc">Setiap pesan member di grup WhatsApp KULA yang terbaca dari export chat bulanan.</p></div>
+      <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">20 points per activity</h3><p class="kpi-desc">Hanya untuk event yang benar-benar dihadiri (kolom Attend), bukan sekadar mendaftar.</p></div>
+      <div class="card"><span class="kpi-ico">${icon('mic')}</span><h3 style="margin-top:12px">20 points per contributor role</h3><p class="kpi-desc">MC, speaker, moderator, host, panelis, dan peran lain yang dicatat di aplikasi (halaman event atau profil member). Setara hadir 1 event; jika juga hadir, keduanya dihitung.</p></div>
+    </div>
+    <div style="margin-top:16px">${table([{ t: 'Tier' }, { t: 'Point range' }, { t: 'Meaning' }], [
+      [tierChip('Champion'), '250+', 'Penggerak komunitas, sangat aktif di event dan diskusi.'],
+      [tierChip('Contributor'), '150–249', 'Rutin berkontribusi dan mulai mengambil peran.'],
+      [tierChip('Engaged'), '80–149', 'Aktif secara konsisten di event atau WhatsApp.'],
+      [tierChip('Observer'), '30–79', 'Sesekali terlibat; paling mudah didorong naik tier.'],
+      [tierChip('Passive'), '0–29', 'Belum atau jarang terlibat.']])}</div>
+  </section>`;
 async function pageMethod(view) {
   const o = await api('/api/overview'); const r = o.report;
   const ms = await members(); const K = known(ms);
-  setCrumbs([['Metodologi & Catatan', '#/method']]);
+  setCrumbs([['Methodology & Notes', '#/method']]);
+  if (!can('methodology')) {   // Communiverse's recipe (CHS weights, definitions, notes): owner & developer only
+    view.innerHTML = `${pageHead('Reference', 'Methodology &amp; Notes', 'Bagian yang bisa dilihat semua peran: sistem poin dan tier member.')}${TIER_SYSTEM().replace("section\">", "section\" style=\"margin-top:0\">")}`;
+    return;
+  }
   const dims = r.dimensions;
   const terms = dims.map(d => +(d.value * d.weight).toFixed(2));
   view.innerHTML = `
-  ${pageHead('Referensi', 'Metodologi &amp; Catatan', 'Penjelasan cara setiap angka dihitung, definisi yang dipakai, dan catatan tim untuk laporan ini.')}
+  ${pageHead('Reference', 'Methodology &amp; Notes', 'Penjelasan cara setiap angka dihitung, definisi yang dipakai, dan catatan tim untuk laporan ini.')}
   <section class="section" style="margin-top:0">${sectionHead('1. Community Health Score', 'Skor kesehatan komunitas 0–100. Setiap dimensi dinilai dalam persen, lalu dikalikan bobotnya. Jumlah keempat hasil perkalian itulah skornya.')}
     <div class="grid g4">${dims.map((d, i) => `<div class="card dim-card"><div class="dim-key">${d.key} · ${esc(DIM_TEXT[d.key]?.[0] || d.name)}</div><p style="margin-top:6px">${esc(DIM_TEXT[d.key]?.[1] || '')}</p>
       <div class="formula has-pop" style="margin-top:12px" ${dimPop(d, K)}>${d.value}% × bobot ${d.weight.toFixed(2)}<br>= <b>${terms[i].toFixed(2)} poin</b></div><div class="kpi-desc" style="margin-top:8px">${esc(d.detail.join(' '))}</div></div>`).join('')}</div>
     <div class="card" style="margin-top:16px"><div class="card-head"><div><div class="card-title">Bagaimana ${r.chs.value} terbentuk</div><div class="card-sub">Sumbangan setiap dimensi terhadap skor akhir</div></div><div class="hero-score" style="font-size:40px">${r.chs.value}</div></div><div id="c-chs" style="height:110px"></div>
       <div class="legend">${dims.map(d => `<span><i style="background:${d.color}"></i>${d.key} ${esc(DIM_TEXT[d.key]?.[0] || '')}: ${(d.value * d.weight).toFixed(2)}</span>`).join('')}</div></div>
   </section>
-  <section class="section">${sectionHead('2. Sistem Poin &amp; Tier', 'Skor = (20 × event yang dihadiri) + (20 × peran kontributor) + (1 × pesan WA). Dihitung kumulatif sejak awal, bukan per bulan.')}
-    <div class="grid g3">
-      <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">1 poin per pesan</h3><p class="kpi-desc">Setiap pesan member di grup WhatsApp KULA yang terbaca dari export chat bulanan.</p></div>
-      <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">20 poin per event</h3><p class="kpi-desc">Hanya untuk event yang benar-benar dihadiri (kolom Attend), bukan sekadar mendaftar.</p></div>
-      <div class="card"><span class="kpi-ico">${icon('mic')}</span><h3 style="margin-top:12px">20 poin per peran kontributor</h3><p class="kpi-desc">MC, speaker, moderator, host, panelis, dan peran lain yang dicatat di aplikasi (halaman event atau profil member). Setara hadir 1 event; jika juga hadir, keduanya dihitung.</p></div>
-    </div>
-    <div style="margin-top:16px">${table([{ t: 'Tier' }, { t: 'Rentang poin' }, { t: 'Arti' }], [
-      [tierChip('Champion'), '250+', 'Penggerak komunitas, sangat aktif di event dan diskusi.'],
-      [tierChip('Contributor'), '150–249', 'Rutin berkontribusi dan mulai mengambil peran.'],
-      [tierChip('Engaged'), '80–149', 'Aktif secara konsisten di event atau WhatsApp.'],
-      [tierChip('Observer'), '30–79', 'Sesekali terlibat; paling mudah didorong naik tier.'],
-      [tierChip('Passive'), '0–29', 'Belum atau jarang terlibat.']])}</div>
-  </section>
-  <section class="section">${sectionHead('3. Definisi yang Dipakai Laporan', '')}<div class="card prose">${r.methodology_html}</div></section>
-  <section class="section">${sectionHead('4. Keterbatasan Data', 'Hal yang belum bisa dihitung di aplikasi ini dan apa yang dibutuhkan.')}
+  ${TIER_SYSTEM()}
+  <section class="section">${sectionHead('3. Definitions Used in the Report', '')}<div class="card prose">${r.methodology_html}</div></section>
+  <section class="section">${sectionHead('4. Data Limitations', 'Hal yang belum bisa dihitung di aplikasi ini dan apa yang dibutuhkan.')}
     <div class="grid g2">
       ${callout('<strong>Poin dan tier seluruh member</strong> kini dihitung dari export WhatsApp (8 Nov) dan sheet Master Event. Hasilnya mereproduksi 37 dari 37 skor yang tercantum di laporan Oktober — rinciannya di Data &amp; Sumber.', 'good', 'check')}
       ${callout('<strong>Status keanggotaan</strong> (Pending, General, Fully onboard) dan tanggal join grup ada di tab Master CRM, yang belum tersedia. Karena itu basis "member aktif" aplikasi (eligible belum churn) sedikit lebih besar dari basis laporan (475).', 'warn', 'alert')}
@@ -1684,7 +1896,7 @@ async function pageMethod(view) {
       ${callout('<strong>Pencocokan nama</strong> dilakukan dengan aturan ketat. Nama yang hanya berupa nama depan ditandai untuk dikonfirmasi; nama yang ambigu tidak ditautkan.')}
     </div>
   </section>
-  <section class="section">${sectionHead('5. Catatan Tim', 'Catatan internal tim analis untuk laporan ini.')}
+  <section class="section">${sectionHead('5. Team Notes', 'Catatan internal tim analis untuk laporan ini.')}
     <div class="card prose"><ol style="margin:0;padding-left:20px">${r.team_notes_html.map(n => `<li style="margin-bottom:10px">${n}</li>`).join('')}</ol></div>
   </section>`;
   const t = T();
@@ -1756,13 +1968,13 @@ function eventInfo(e) {
 const drawerOf = (title, sub, pick, none) => async () => { const ms = await members(); openDrawer({ title, sub, list: ms.filter(pick), none }); };
 const nearNext = m => m.tier && NEXT[m.tier] && m.score != null && NEXT[m.tier][1] - m.score <= 20;
 const SHORTCUTS = [
-  { label: 'Semua member', icon: 'users', run: drawerOf('Semua member eligible', 'Seluruh pendaftar yang lolos seleksi.', () => true) },
-  { label: 'Hampir naik tier', icon: 'trend', run: drawerOf('Hampir naik tier', 'Kurang 20 poin atau kurang dari tier berikutnya — cukup 1 kali hadir event.', nearNext) },
-  { label: 'Baru bergabung, belum aktif', icon: 'spark', run: drawerOf('Baru bergabung, belum aktif', 'Bergabung ≤45 hari sebelum akhir periode dan belum ada catatan aktivitas.', m => !m.churn && !(m.evidence || []).length && m.days != null && m.days <= 45) },
-  { label: 'Siap jadi mentor (belum kontribusi)', icon: 'target', run: drawerOf('Siap jadi mentor', 'Menyatakan siap jadi mentor, belum pernah tercatat sebagai kontributor.', m => !m.churn && m.interests.includes('Being a mentor') && !m.contributor) },
+  { label: 'All members', icon: 'users', run: drawerOf('Semua member eligible', 'Seluruh pendaftar yang lolos seleksi.', () => true) },
+  { label: 'Close to next tier', icon: 'trend', run: drawerOf('Hampir naik tier', 'Kurang 20 poin atau kurang dari tier berikutnya — cukup 1 kali hadir event.', nearNext) },
+  { label: 'New, not active yet', icon: 'spark', run: drawerOf('Baru bergabung, belum aktif', 'Bergabung ≤45 hari sebelum akhir periode dan belum ada catatan aktivitas.', m => !m.churn && !(m.evidence || []).length && m.days != null && m.days <= 45) },
+  { label: 'Ready to mentor (no contribution yet)', icon: 'target', run: drawerOf('Siap jadi mentor', 'Menyatakan siap jadi mentor, belum pernah tercatat sebagai kontributor.', m => !m.churn && m.interests.includes('Being a mentor') && !m.contributor) },
   { label: 'Champion & Contributor', icon: 'star', run: drawerOf('Champion & Contributor', 'Member dengan poin tertinggi.', m => ['Champion', 'Contributor'].includes(m.tier)) },
-  { label: 'Pernah jadi kontributor', icon: 'mic', run: drawerOf('Kontributor event', 'MC, speaker, atau moderator.', m => m.contributor) },
-  { label: 'Member churn', icon: 'out', run: drawerOf('Member churn', 'Keluar dari komunitas.', m => m.churn) },
+  { label: 'Ever a contributor', icon: 'mic', run: drawerOf('Kontributor event', 'MC, speaker, atau moderator.', m => m.contributor) },
+  { label: 'Churned members', icon: 'out', run: drawerOf('Member churn', 'Keluar dari komunitas.', m => m.churn) },
 ];
 document.addEventListener('click', e => {
   const sc = e.target.closest('[data-shortcut]');
@@ -1818,7 +2030,6 @@ addEventListener('scroll', () => FAB.classList.toggle('show', scrollY > 500), { 
 // =====================================================================
 // PERLU DIAKTIFKAN — members with no recorded activity, with a next step each
 // =====================================================================
-const ACT = { seg: '', prio: '', q: '', limit: 30 };
 function activationCard(m) {
   const pc = m.suggest.priority === 'Tinggi' ? 'var(--bad)' : m.suggest.priority === 'Sedang' ? 'var(--warn)' : 'var(--muted)';
   return `<div class="card acard" style="--p:${pc}">
@@ -1826,82 +2037,17 @@ function activationCard(m) {
     <div class="chips">${segChip(m.segment)}<span class="chip">${m.join ? `Join ${tgl(m.join)}` : 'Tanggal join kosong'}</span>${m.stage && !m.stage.startsWith('Tidak') && m.stage !== 'Kosong' ? `<span class="chip">${esc(m.stage)}</span>` : ''}</div>
     <div><div class="kpi-desc">Saran langkah</div><div style="font-weight:700">${esc(m.suggest.action)}</div></div>
     <div class="kpi-desc">${m.suggest.reasons.map(esc).join(' · ')}</div>
-    <div class="row"><a class="btn ghost" href="#/member/${m.id}">Lihat profil</a>${canEdit() ? `<button class="btn" data-activate="${m.id}">${icon('plus')} Tambahkan ke tindak lanjut</button>` : ''}</div></div>`;
-}
-async function pageActivate(view) {
-  const ms = await members();
-  setCrumbs([['Perlu Diaktifkan', '#/activate']]);
-  const K = known(ms), L = [...K.noev, ...K.notInGroup.filter(m => m.suggest)];  // never in a group and never active
-  S.noevCount = L.length; renderNav('activate');
-  const o = await api('/api/overview'); const r = o.report;
-  const silentReport = r ? Math.round(r.segment_total.now * r.segment_total.silent_pct / 100) : null;
-  const hi = L.filter(m => m.suggest?.priority === 'Tinggi'), fresh = L.filter(m => m.days != null && m.days <= 45);
-  const ready = L.filter(m => m.interests.includes('Being a mentor') || m.interests.includes('Sharing my experience/case studies'));
-  view.innerHTML = `
-  ${pageHead('Fokus aktivasi', 'Perlu Diaktifkan', 'Member silent: belum pernah mengirim pesan di grup WhatsApp dan belum pernah hadir di event. Mereka kelompok yang paling menahan Health Score; setiap orang di sini punya saran langkah berdasarkan jawabannya saat mendaftar.')}
-  <div class="grid g4">
-    ${kpi({ label: 'Silent (belum pernah aktif)', value: fmt(L.length), ico: 'rocket', color: 'var(--bad)', pop: pop('Silent', fmt(L.length), 'Member eligible, belum churn, tidak pernah kirim pesan & tidak pernah hadir event.', L), info: info('Silent', `${b(L.length)} dari ${K.active.length} member eligible yang belum churn (${pct(L.length, K.active.length)}) tidak pernah mengirim pesan dan tidak pernah hadir event.${silentReport != null ? `<br><br>Sebagai pembanding, laporan bulanan mencatat ${b(`${r.segment_total.silent_pct}% silent`)} (±${silentReport} orang) dan ${b(r.tiers.find(t => t.name === 'Passive') ? r.tiers.find(t => t.name === 'Passive').Marketing + r.tiers.find(t => t.name === 'Passive').HR + r.tiers.find(t => t.name === 'Passive')['Business Owner'] : '—')} Passive.` : ''}<br><br>${NOEV_NOTE}`) })}
-    ${kpi({ label: 'Prioritas tinggi', value: fmt(hi.length), ico: 'bolt', color: 'var(--warn)', pop: pop('Prioritas tinggi', fmt(hi.length), 'Baru bergabung atau menyatakan siap jadi mentor/berbagi.', hi), desc: 'Baru bergabung atau sangat siap berkontribusi' })}
-    ${kpi({ label: 'Belum tercatat di grup WA', value: fmt(K.notInGroup.length), ico: 'alert', color: 'var(--warn)', pop: pop('Belum tercatat di grup WA', fmt(K.notInGroup.length), 'Tidak pernah tercatat join, request, atau kirim pesan di 4 grup. Kemungkinan belum onboard.', K.notInGroup), desc: 'Kemungkinan belum onboard — pastikan sudah diundang' })}
-    ${kpi({ label: 'Baru bergabung ≤45 hari', value: fmt(fresh.length), ico: 'spark', color: 'var(--good)', pop: pop('Baru bergabung ≤45 hari', fmt(fresh.length), 'Momen terbaik untuk sambutan personal.', fresh), desc: 'Momen terbaik untuk sambutan personal' })}
-    ${kpi({ label: 'Siap berbagi atau jadi mentor', value: fmt(ready.length), ico: 'mic', pop: pop('Siap berbagi atau mentor', fmt(ready.length), 'Dari jawaban form registrasi.', ready), desc: 'Calon pengisi sesi WAG Discuss atau speaker' })}
-  </div>
-  <section class="section">${sectionHead('Di Mana Mereka Berada', 'Sebaran member yang belum aktif menurut segmen dan lama bergabung. Arahkan kursor untuk melihat orangnya.')}
-    <div class="grid g2">
-      <div class="card"><div class="card-head"><div><div class="card-title">Per segmen dan lama bergabung</div><div class="card-sub">Semakin lama tanpa aktivitas, semakin sulit diaktifkan</div></div></div><div id="c-act-age" class="chart"></div><div class="legend">${SEGMENTS.map(x => `<span><i style="background:${T().seg[x]}"></i>${x}</span>`).join('')}</div></div>
-      <div class="card"><div class="card-head"><div><div class="card-title">Saran langkah yang paling cocok</div><div class="card-sub">Dari minat dan motivasi saat mendaftar</div></div></div><div id="c-act-step" class="chart"></div></div>
-    </div></section>
-  <section class="section">${sectionHead('Daftar Member', 'Diurutkan dari prioritas tertinggi. Simpan sebagai tindak lanjut untuk mencatat siapa yang menghubungi dan hasilnya (terlihat di profil member).')}
-    <div class="toolbar"><input class="input search" id="act-q" placeholder="Cari nama atau perusahaan…">
-      <div class="chips" id="act-seg">${['', ...SEGMENTS].map(x => `<button class="filter-chip ${ACT.seg === x ? 'on' : ''}" data-v="${x}">${x || 'Semua segmen'}</button>`).join('')}</div>
-      <select class="select" id="act-prio"><option value="">Semua prioritas</option>${['Tinggi', 'Sedang', 'Rendah'].map(x => `<option ${ACT.prio === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-    <div class="kpi-desc" id="act-count" style="margin-bottom:12px"></div><div class="grid g2" id="act-list"></div>
-    <div style="text-align:center;margin-top:18px"><button class="btn ghost" id="act-more">Tampilkan lebih banyak</button></div></section>
-  <section class="section">${sectionHead('Bagaimana Daftar Ini Dibuat', '')}
-    <div class="grid g2">${callout(`<strong>Definisi.</strong> ${NOEV_NOTE}`)}${callout('<strong>Saran langkah</strong> dipilih dari jawaban form: member baru (≤45 hari) disambut personal; yang siap jadi mentor atau berbagi diajak mengisi sesi; yang siap membantu event dilibatkan sebagai volunteer; sisanya diundang personal ke event segmennya. Prioritas naik untuk member baru, pengguna Mekari, enterprise, dan yang punya request aktivitas.')}</div></section>`;
-  const t = T();
-  const buckets = [['≤45 hari', 0, 45], ['46–90 hari', 46, 90], ['3–6 bulan', 91, 180], ['6–12 bulan', 181, 365], ['> 1 tahun', 366, 1e9]];
-  const inB = (m, bk) => m.days != null && m.days >= bk[1] && m.days <= bk[2];
-  const ak = {};
-  mountChart($('#c-act-age'), baseOpt({
-    tooltip: richTooltip(p => { const bk = buckets[p.dataIndex], seg = p.seriesName, l = L.filter(m => m.segment === seg && inB(m, bk)); const k = ak[`${bk[0]}|${seg}`] ||= group(`${seg} · ${bk[0]}`, 'Belum ada catatan aktivitas.', l); return ttHead(`${seg} · bergabung ${bk[0]}`, fmt(l.length), 'Belum ada catatan aktivitas') + ttMembers(l, k) + '</div>'; }),
-    xAxis: axisCat(buckets.map(x => x[0])), yAxis: axisVal(),
-    series: SEGMENTS.map(seg => ({ name: seg, type: 'bar', stack: 'a', barMaxWidth: 46, itemStyle: { color: t.seg[seg], borderColor: t.surface, borderWidth: 2, borderRadius: 4 }, data: buckets.map(bk => L.filter(m => m.segment === seg && inB(m, bk)).length) })),
-  }), p => { const k = ak[`${buckets[p.dataIndex][0]}|${p.seriesName}`]; if (k) openDrawer(GROUPS[k]); });
-  const steps = [...new Set(L.map(m => m.suggest.action.replace(/ (Marketing|HR|Business Owner).*$/, ' (segmennya)')))];
-  const stepOf = m => m.suggest.action.replace(/ (Marketing|HR|Business Owner).*$/, ' (segmennya)');
-  const cnt = steps.map(x => [x, L.filter(m => stepOf(m) === x).length]).sort((a, z) => a[1] - z[1]);
-  const sk = {};
-  $('#c-act-step').style.height = `${Math.max(180, cnt.length * 40 + 30)}px`;
-  mountChart($('#c-act-step'), baseOpt({ grid: { left: 8, right: 40, top: 4, bottom: 4, containLabel: true },
-    tooltip: richTooltip(p => { const x = cnt[p.dataIndex][0], l = L.filter(m => stepOf(m) === x); const k = sk[x] ||= group(x, 'Member dengan saran langkah ini.', l); return ttHead(x, fmt(l.length), 'Saran langkah') + ttMembers(l, k) + '</div>'; }),
-    xAxis: axisVal({ show: false }), yAxis: axisCat(cnt.map(x => x[0]), { axisLabel: { color: t.ink2, fontSize: 11.5, fontWeight: 600, width: 230, overflow: 'truncate' } }),
-    series: [{ type: 'bar', barWidth: 18, itemStyle: { color: t.brand, borderRadius: [0, 4, 4, 0] }, label: { show: true, position: 'right', color: t.ink2, fontWeight: 700 }, data: cnt.map(x => x[1]) }] }),
-    p => { const k = sk[cnt[p.dataIndex][0]]; if (k) openDrawer(GROUPS[k]); });
-  const PR = { Tinggi: 0, Sedang: 1, Rendah: 2 };
-  const draw = () => {
-    const q = ACT.q.toLowerCase();
-    const l = L.filter(m => (!ACT.seg || m.segment === ACT.seg) && (!ACT.prio || m.suggest.priority === ACT.prio) && (!q || `${m.name} ${m.company}`.toLowerCase().includes(q)))
-      .sort((a, z) => PR[a.suggest.priority] - PR[z.suggest.priority] || z.suggest.score - a.suggest.score || (a.days ?? 1e9) - (z.days ?? 1e9));
-    $('#act-count').textContent = `Menampilkan ${Math.min(ACT.limit, l.length)} dari ${l.length} member`;
-    $('#act-list').innerHTML = l.slice(0, ACT.limit).map(activationCard).join('') || empty('Tidak ada yang cocok', 'Ubah filter atau kata kunci.');
-    $('#act-more').style.display = l.length > ACT.limit ? '' : 'none';
-  };
-  draw();
-  $('#act-q').oninput = e => { ACT.q = e.target.value; ACT.limit = 30; draw(); };
-  $('#act-seg').onclick = e => { const x = e.target.closest('button'); if (!x) return; ACT.seg = x.dataset.v; $$('#act-seg button').forEach(y => y.classList.toggle('on', y === x)); ACT.limit = 30; draw(); };
-  $('#act-prio').onchange = e => { ACT.prio = e.target.value; ACT.limit = 30; draw(); };
-  $('#act-more').onclick = () => { ACT.limit += 30; draw(); };
+    <div class="row"><a class="btn ghost" href="#/member/${m.id}">View profile</a>${can('followup') ? `<button class="btn" data-activate="${m.id}">${icon('plus')} Add to follow-ups</button>` : ''}</div></div>`;
 }
 
 // Segment page: who is behind every indicator, per segment
 const SEGI = { seg: '', ind: 'noev' };
 function segmentIndicators(ms, r) {
   if (!admin()) return '';
-  return `<section class="section" id="seg-ind">${sectionHead('Siapa di Setiap Indikator', 'Pilih segmen dan indikator untuk melihat orang-orangnya. Kelompok yang belum aktif ditampilkan lengkap dengan saran langkah agar bisa langsung ditindaklanjuti.')}
-    <div class="toolbar"><div class="chips" id="si-seg">${['', ...SEGMENTS].map(x => `<button class="filter-chip ${SEGI.seg === x ? 'on' : ''}" data-v="${x}">${x || 'Semua segmen'}</button>`).join('')}</div></div>
+  return `<section class="section" id="seg-ind">${sectionHead('Who Is Behind Each Indicator', 'Pilih segmen dan indikator untuk melihat orang-orangnya. Kelompok yang belum aktif ditampilkan lengkap dengan saran langkah agar bisa langsung ditindaklanjuti.')}
+    <div class="toolbar"><select class="select" id="si-seg">${['', ...SEGMENTS].map(x => `<option value="${x}" ${SEGI.seg === x ? 'selected' : ''}>${x || 'All segments'}</option>`).join('')}</select></div>
     <div class="tabs" id="si-ind"></div><div class="kpi-desc" id="si-note" style="margin:12px 0"></div><div class="grid g3" id="si-list"></div>
-    <div style="text-align:center;margin-top:16px"><button class="btn ghost" id="si-all">Buka semua di panel</button></div></section>`;
+    <div style="text-align:center;margin-top:16px"><button class="btn ghost" id="si-all">Open all in panel</button></div></section>`;
 }
 function bindSegmentIndicators(ms, r) {
   if (!admin() || !$('#seg-ind')) return;
@@ -1924,7 +2070,7 @@ function bindSegmentIndicators(ms, r) {
     $('#si-all').onclick = () => openDrawer({ title: `${label}${SEGI.seg ? ` · ${SEGI.seg}` : ''}`, sub: note(s), list });
     $$('#si-ind .tab').forEach(x => x.onclick = () => { SEGI.ind = x.dataset.k; draw(); });
   };
-  $('#si-seg').onclick = e => { const x = e.target.closest('button'); if (!x) return; SEGI.seg = x.dataset.v; $$('#si-seg button').forEach(y => y.classList.toggle('on', y === x)); draw(); };
+  $('#si-seg').onchange = e => { SEGI.seg = e.target.value; draw(); };
   draw();
 }
 
@@ -1932,92 +2078,92 @@ function bindSegmentIndicators(ms, r) {
 // PERCAKAPAN WHATSAPP
 // =====================================================================
 const GROUP_LABEL = { General: 'General', HR: 'HR', Marketers: 'Marketing', Entrepreneur: 'Business Owner' };
-const CONV = { range: 'recent' };
-async function pageConversations(view) {
-  const ms = await members();
+// =====================================================================
+// TOPICS: what the community talks about + recommendations + Ask Communiverse AI (owner feedback 29 Nov 2026)
+// Only aggregated keyword counts are shown; who said what is not part of this page.
+// =====================================================================
+const CONV = { range: 'recent', chat: [] };
+async function pageConversations(view, arg) {
   const c = await api('/api/conversations');
-  setCrumbs([['Percakapan WhatsApp', '#/conversations']]);
   const t = T();
-  const months = c.months, total = Object.values(c.volume).reduce((a, v) => a + v.reduce((x, y) => x + y, 0), 0);
-  const team = c.team_volume.reduce((a, b) => a + b, 0);
-  const everMsg = ms.filter(m => m.wa > 0 && !m.churn), recentIds = Object.keys(c.recent_by_member);
-  const recent = recentIds.map(id => S.byId[id]).filter(Boolean);
-  const left = ms.filter(m => (m.left_group || []).length);
-  const gColor = { General: t.brand, HR: t.seg.HR, Marketers: t.seg.Marketing, Entrepreneur: t.seg['Business Owner'] };
-  gColor.Marketers = t.tier[2];
-  view.innerHTML = `
-  ${pageHead('Analitik', 'Percakapan WhatsApp', `Aktivitas di 4 grup WhatsApp KULA (General, HR, Marketers, Entrepreneur) dari export 8 Nov 2026. Pesan akun tim Communiverse/Mekari dipisahkan dari pesan member. Posisi per ${tgl(c.cutoff)}.`)}
-  <div class="grid g4">
-    ${kpi({ label: 'Pesan dari member', value: fmt(total), ico: 'chat', desc: `${fmt(team)} pesan lain dari akun tim (tidak dihitung ke poin)`, info: info('Pesan dari member', `Setiap baris chat (teks, media, atau pesan yang kemudian dihapus) dari member di 4 grup. Ini dasar poin WhatsApp: 1 baris = 1 poin. Total ${b(fmt(total))} baris dari member dan ${b(fmt(team))} dari akun tim.`) })}
-    ${kpi({ label: 'Pernah mengirim pesan', value: fmt(everMsg.length), ico: 'users', pop: pop('Pernah mengirim pesan', fmt(everMsg.length), 'Member yang pernah mengirim minimal 1 pesan.', everMsg), desc: `dari ${ms.filter(m => !m.churn).length} member eligible yang belum churn` })}
-    ${kpi({ label: 'Aktif 90 hari terakhir', value: fmt(recent.length), ico: 'spark', color: 'var(--good)', pop: pop('Aktif 90 hari terakhir', fmt(recent.length), `Mengirim pesan sejak ${tgl(c.recent_from)}.`, recent), desc: `Sejak ${tgl(c.recent_from)}` })}
-    ${kpi({ label: 'Keluar dari grup', value: fmt(left.length), ico: 'out', color: 'var(--bad)', pop: pop('Keluar dari grup', fmt(left.length), 'Tercatat "left" atau "removed" di pemberitahuan grup.', left), desc: 'Member yang tercatat left/removed di salah satu grup' })}
-  </div>
-
-  <section class="section">${sectionHead('Volume Pesan per Bulan', 'Jumlah pesan member di setiap grup. Arahkan kursor ke batang untuk melihat siapa saja yang mengirim pesan di bulan itu.')}
-    <div class="card"><div id="c-vol" class="chart tall"></div><div class="legend">${c.groups.map(g => `<span><i style="background:${gColor[g]}"></i>${GROUP_LABEL[g]}</span>`).join('')}</div></div></section>
-
-  <section class="section">${sectionHead('Paling Aktif 90 Hari Terakhir', `Member dengan pesan terbanyak sejak ${tgl(c.recent_from)}.`)}
-    <div class="grid g-side">
-      <div class="card"><div id="c-top" class="chart tall"></div></div>
-      <div class="card"><div class="card-head"><div><div class="card-title">Jam paling ramai</div><div class="card-sub">Jumlah pesan member per jam (WIB, sepanjang periode)</div></div></div><div id="c-hour" class="chart"></div></div>
-    </div></section>
-
-  <section class="section">${sectionHead('Masuk dan Keluar Grup', 'Pemberitahuan sistem WhatsApp per bulan: member masuk (joined/added) dan keluar (left/removed).')}
-    <div class="card"><div id="c-join" class="chart short"></div><div class="legend"><span><i style="background:${t.good}"></i>Masuk</span><span><i style="background:${t.bad}"></i>Keluar</span></div></div></section>
-
-  <section class="section">${sectionHead(`Topik yang Sering Dibahas ${info('Cara topik dihitung', 'Kata dan hashtag di pesan member (bukan akun tim) dihitung sekali per pesan, setelah membuang kata umum, sapaan, dan kata yang merupakan bagian nama orang. Ini <strong>kata yang paling sering muncul</strong>, bukan ringkasan AI — arahkan kursor ke kata untuk membaca contoh pesannya.')}`, 'Kata yang paling sering muncul di pesan member per grup.', `<div class="seg-ctrl" id="tp-range"><button data-r="recent" class="${CONV.range === 'recent' ? 'on' : ''}">90 hari</button><button data-r="all" class="${CONV.range === 'all' ? 'on' : ''}">Sejak awal</button></div>`)}
-    <div class="grid g2" id="tp-grid"></div></section>`;
-
-  const keysVol = {};
-  const monthSenders = (mo) => ms.filter(m => (m.wa_months || {})[mo]).map(m => ({ ...m, msgs: m.wa_months[mo] }));
-  mountChart($('#c-vol'), baseOpt({
-    tooltip: richTooltip(ps => {
-      const i = (Array.isArray(ps) ? ps[0] : ps).dataIndex, mo = months[i], list = monthSenders(mo);
-      const k = keysVol[mo] ||= group(`Pengirim pesan · ${monthLabel(mo)}`, 'Member yang mengirim pesan bulan ini (angka = jumlah pesan).', list);
-      return `<div class="tt"><div class="tt-head"><span class="tt-title">${monthLabel(mo)}</span><span class="tt-val">${fmt(c.groups.reduce((a, g) => a + c.volume[g][i], 0))}</span></div>${c.groups.map(g => `<div style="display:flex;justify-content:space-between;gap:16px"><span><i class="tt-key" style="background:${gColor[g]}"></i>${GROUP_LABEL[g]}</span><b>${c.volume[g][i]}</b></div>`).join('')}<div class="tt-sub" style="margin-top:8px">${list.length} member mengirim pesan bulan ini</div>${ttMembers(list, k, { val: m => `${m.msgs} pesan`, sort: (a, z) => z.msgs - a.msgs })}</div>`;
-    }, 'axis'),
-    xAxis: axisCat(months.map(monthLabel)), yAxis: axisVal(),
-    series: c.groups.map(g => ({ name: GROUP_LABEL[g], type: 'bar', stack: 'v', barMaxWidth: 36, itemStyle: { color: gColor[g], borderColor: t.surface, borderWidth: 1 }, data: c.volume[g] })),
-  }), p => { const k = keysVol[months[p.dataIndex]]; if (k) openDrawer(GROUPS[k]); });
-
-  const top = Object.entries(c.recent_by_member).sort((a, z) => z[1] - a[1]).slice(0, 15).reverse().map(([id, n]) => ({ m: S.byId[id], n })).filter(x => x.m);
-  mountChart($('#c-top'), baseOpt({ grid: { left: 8, right: 40, top: 4, bottom: 4, containLabel: true },
-    tooltip: richTooltip(p => { const x = top[p.dataIndex]; return ttHead(x.m.name, `${x.n} pesan`, `90 hari terakhir · ${esc(x.m.segment)}`) + ttMembers([x.m], group(x.m.name, '', [x.m])) + '</div>'; }),
-    xAxis: axisVal({ show: false }), yAxis: axisCat(top.map(x => x.m.name), { axisLabel: { color: t.ink2, fontSize: 12, fontWeight: 600, width: 170, overflow: 'truncate' } }),
-    series: [{ type: 'bar', barWidth: 16, data: top.map(x => ({ value: x.n, itemStyle: { color: t.seg[x.m.segment] || t.brand, borderRadius: [0, 4, 4, 0] } })), label: { show: true, position: 'right', color: t.ink2, fontWeight: 700 } }] }),
-    p => { location.hash = `#/member/${top[p.dataIndex].m.id}`; });
-
-  const hk = {};
-  const hourPeople = h => Object.entries(c.hours_members?.[h] || {}).map(([id, n]) => S.byId[id] && { ...S.byId[id], msgs: n }).filter(Boolean);
-  mountChart($('#c-hour'), baseOpt({ tooltip: richTooltip(p => { const l = hourPeople(p.dataIndex), k = hk[p.dataIndex] ||= group(`Pengirim pesan pukul ${String(p.dataIndex).padStart(2, '0')}.00`, 'Member yang mengirim pesan pada jam ini.', l); return ttHead(`Pukul ${String(p.dataIndex).padStart(2, '0')}.00–${String(p.dataIndex).padStart(2, '0')}.59`, `${fmt(p.value)} pesan`, `${l.length} member mengirim pesan pada jam ini`) + ttMembers(l, k, { val: m => `${m.msgs} pesan`, sort: (a, z) => z.msgs - a.msgs }) + '</div>'; }),
-    xAxis: axisCat([...Array(24).keys()].map(h => String(h).padStart(2, '0'))), yAxis: axisVal(),
-    series: [{ type: 'bar', barMaxWidth: 14, itemStyle: { color: t.brand, borderRadius: [3, 3, 0, 0] }, data: c.hours }] }), p => { const k = hk[p.dataIndex]; if (k) openDrawer(GROUPS[k]); });
-
-  const leftBy = mo => ms.filter(m => (m.left_group || []).some(g => g.date.startsWith(mo)));
-  const keysJ = {};
-  mountChart($('#c-join'), baseOpt({
-    tooltip: richTooltip(ps => { const i = (Array.isArray(ps) ? ps[0] : ps).dataIndex, mo = months[i], l = leftBy(mo); const k = keysJ[mo] ||= group(`Keluar grup · ${monthLabel(mo)}`, 'Member eligible yang tercatat left/removed bulan ini.', l);
-      return `<div class="tt"><div class="tt-title" style="margin-bottom:6px">${monthLabel(mo)}</div><div style="display:grid;grid-template-columns:1fr auto;gap:2px 16px"><span>Masuk grup</span><b>${c.joins[i]}</b><span>Keluar grup</span><b>${c.lefts[i]}</b></div><div class="tt-sub" style="margin-top:8px">Member eligible yang keluar</div>${ttMembers(l, k, { none: 'Tidak ada member eligible yang keluar bulan ini (yang keluar mungkin non-member atau tim).' })}</div>`; }, 'axis'),
-    xAxis: axisCat(months.map(monthLabel)), yAxis: axisVal(),
-    series: [{ name: 'Masuk', type: 'bar', barMaxWidth: 16, itemStyle: { color: t.good, borderRadius: [3, 3, 0, 0] }, data: c.joins }, { name: 'Keluar', type: 'bar', barMaxWidth: 16, itemStyle: { color: t.bad, borderRadius: [3, 3, 0, 0] }, data: c.lefts }] }),
-    p => { const k = keysJ[months[p.dataIndex]]; if (k && GROUPS[k].list.length) openDrawer(GROUPS[k]); });
-
-  const drawTopics = () => {
-    const src = CONV.range === 'recent' ? c.topics_recent : c.topics_all;
-    $('#tp-grid').innerHTML = c.groups.map(g => {
-      const items = src[g] || [], mx = Math.max(1, ...items.map(x => x.count));
-      return `<div class="card"><div class="card-head"><div><div class="card-title">Grup ${GROUP_LABEL[g]}</div><div class="card-sub">${CONV.range === 'recent' ? `Sejak ${tgl(c.recent_from)}` : 'Sejak grup dibuat'}</div></div></div>
-        <div class="chips" style="gap:8px">${items.length ? items.map(x => `<span class="chip topic" style="font-size:${12 + Math.round(x.count / mx * 6)}px" ${topicInfo(g, x)}>${esc(x.word)} <b>${x.count}</b></span>`).join('') : '<span class="kpi-desc">Belum cukup percakapan.</span>'}</div></div>`;
-    }).join('');
+  const gColor = { General: t.brand, HR: t.seg.HR, Marketers: t.tier[2], Entrepreneur: t.seg['Business Owner'] };
+  const share = (list, w) => { const tot = list.reduce((a, x) => a + x.count, 0) || 1; return (list.find(x => x.word === w)?.count || 0) / tot; };
+  const summary = box => {
+    const draw = () => {
+      const src = CONV.range === 'recent' ? c.topics_recent : c.topics_all;
+      $('#tp-grid', box).innerHTML = c.groups.map(g => {
+        const items = src[g] || [], mx = Math.max(1, ...items.map(x => x.count)), up = new Set(c.rising[g] || []);
+        return `<div class="card"><div class="card-head"><div><div class="card-title">${GROUP_LABEL[g]} group</div><div class="card-sub">${CONV.range === 'recent' ? `Sejak ${tgl(c.recent_from)}` : 'Sejak grup dibuat'} · ${items.reduce((a, x) => a + x.count, 0)} penyebutan</div></div></div>
+          <div class="chips" style="gap:8px">${items.length ? items.map(x => `<span class="chip topic ${up.has(x.word) && CONV.range === 'recent' ? 'good' : ''}" style="font-size:${12 + Math.round(x.count / mx * 6)}px">${up.has(x.word) && CONV.range === 'recent' ? '▲ ' : ''}${esc(x.word)} <b>${x.count}</b></span>`).join('') : '<span class="kpi-desc">Belum cukup percakapan.</span>'}</div></div>`;
+      }).join('');
+    };
+    box.innerHTML = `${sectionHead(`Topic Summary ${info('Cara topik dihitung', 'Kata dan hashtag di pesan member (bukan akun tim) dihitung sekali per pesan, setelah membuang kata umum, sapaan, dan bagian nama orang. Ini <strong>kata yang paling sering muncul</strong>, bukan ringkasan AI. Tanda ▲ = kata yang porsinya dalam 90 hari terakhir minimal 1,5× porsinya sepanjang waktu. Untuk ringkasan & konteks yang lebih kaya, gunakan Ask AI.')}`, 'Kata kunci yang paling sering muncul di setiap grup WhatsApp KULA. Isi pesan per orang tidak ditampilkan.',
+      `<select class="select" id="tp-range"><option value="recent" ${CONV.range === 'recent' ? 'selected' : ''}>Last 90 days</option><option value="all" ${CONV.range === 'all' ? 'selected' : ''}>All time</option></select>`)}
+      <div class="grid g2" id="tp-grid"></div>`;
+    $('#tp-range', box).onchange = e => { CONV.range = e.target.value; draw(); };
+    draw();
   };
-  drawTopics();
-  $('#tp-range').onclick = e => { const x = e.target.closest('button'); if (!x) return; CONV.range = x.dataset.r; $$('#tp-range button').forEach(y => y.classList.toggle('on', y === x)); drawTopics(); };
-}
-function topicInfo(g, x) {
-  const ex = (x.examples || []).map(e => { const m = e.member_id && S.byId?.[e.member_id]; return `<div style="margin-top:8px"><div class="kpi-desc">${tgl(e.date)}${m ? ` · <a class="link" href="#/member/${m.id}">${esc(m.name)}</a>` : ''}</div><div>"${esc(e.text)}"</div></div>`; }).join('');
-  const k = `i${++iseq}`; INFO[k] = { title: `"${x.word}" · ${x.count} pesan`, html: `Muncul di ${b(x.count)} pesan member di grup ${GROUP_LABEL[g]}.${ex ? `<br>${ex}` : ''}` };
-  return `data-info="${k}"`;
+  const recommendations = box => {
+    const recs = c.groups.flatMap(g => {
+      const rec = c.topics_recent[g] || [], all = c.topics_all[g] || [], up = new Set(c.rising[g] || []);
+      return rec.slice(0, 8).filter(x => x.count >= 3).map(x => ({ g, word: x.word, count: x.count, rising: up.has(x.word), lift: share(all, x.word) ? share(rec, x.word) / share(all, x.word) : null }))
+        .sort((a, b) => (b.rising - a.rising) || b.count - a.count).slice(0, 3);
+    });
+    box.innerHTML = `${sectionHead('Topic Recommendations', 'Usulan tema activity atau diskusi berikutnya per grup, disusun dari kata kunci yang sedang ramai atau naik dalam 90 hari terakhir. Ini titik awal dari data, bukan keputusan; cek konteks dan tren terbarunya di Ask AI.')}
+      <div class="grid g2">${c.groups.map(g => { const l = recs.filter(r => r.g === g); return `<div class="card"><div class="card-title" style="margin-bottom:8px">${GROUP_LABEL[g]} group</div>${l.length ? l.map(r => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico" style="${r.rising ? 'background:var(--good-soft);color:var(--good)' : ''}">${icon(r.rising ? 'trend' : 'chat')}</span><div class="grow">
+        <div style="font-weight:700">Angkat tema "${esc(r.word)}"</div><div class="kpi-desc">${r.count} penyebutan sejak ${tgl(c.recent_from)}${r.rising ? ` · <b>sedang naik</b>${r.lift ? ` (${r.lift.toFixed(1)}× porsi biasanya)` : ''}` : ''}. Cocok untuk sesi diskusi WAG atau activity segmen ${esc(GROUP_LABEL[g])}.</div>
+        <button class="btn sm ghost" type="button" data-ask="${esc(`Rangkum apa yang kemungkinan dibahas komunitas soal "${r.word}" di grup ${GROUP_LABEL[g]}, cek tren terbarunya di internet, lalu usulkan 3 ide activity KULA tentang tema ini.`)}" style="margin-top:6px">Ask AI about this</button></div></div>`).join('') : '<div class="kpi-desc">Belum cukup percakapan 90 hari terakhir untuk usulan.</div>'}</div>`; }).join('')}</div>`;
+    $$('[data-ask]', box).forEach(b => b.onclick = () => { CONV.pending = b.dataset.ask; location.hash = '#/conversations/ask'; });
+  };
+  const ask = box => {
+    box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Tanya apa saja tentang topik komunitas. AI mencocokkan data agregat Communiverse (kata kunci, volume, segmen, tier, activity) dengan informasi terbaru dari internet. Nama, kontak, dan isi pesan member tidak pernah dikirim ke AI.')}
+      ${c.assistant ? '' : callout('<strong>Asisten AI belum aktif.</strong> Server perlu kredensial Anthropic (<code>ANTHROPIC_API_KEY</code>). Setelah diisi dan server di-restart, panel ini langsung bisa dipakai.', 'warn', 'alert')}
+      <div class="card chat-card"><div class="chat-log" id="ai-log"></div>
+        <div class="chat-suggest">${['Rangkum topik utama tiap grup 90 hari terakhir', 'Topik apa yang sedang tren di industri HR Indonesia dan belum banyak dibahas di KULA?', 'Usulkan 5 tema activity bulan depan berdasarkan data dan tren terbaru'].map(q => `<button class="btn sm ghost" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+        <form class="chat-input" id="ai-form"><textarea class="input" id="ai-q" rows="2" placeholder="Tulis pertanyaan… (Enter untuk kirim, Shift+Enter baris baru)" ${c.assistant ? '' : 'disabled'}></textarea><button class="btn" type="submit" ${c.assistant ? '' : 'disabled'}>Send</button></form></div>`;
+    const log = $('#ai-log', box);
+    const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^[-*] (.+)$/gm, '• $1').replace(/\n/g, '<br>');
+    const draw = () => {
+      log.innerHTML = CONV.chat.length ? CONV.chat.map(m => `<div class="msg ${m.role}">${m.role === 'assistant' ? md(m.text) : esc(m.text)}${m.sources?.length ? `<div class="msg-src">Sumber: ${m.sources.slice(0, 6).map(s => `<a class="link" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title.slice(0, 60))}</a>`).join(' · ')}</div>` : ''}</div>`).join('')
+        : '<div class="kpi-desc" style="padding:12px">Belum ada percakapan. Pilih salah satu contoh pertanyaan di bawah atau tulis sendiri.</div>';
+      log.scrollTop = log.scrollHeight;
+    };
+    const send = async q => {
+      if (!q.trim() || !c.assistant) return;
+      CONV.chat.push({ role: 'user', text: q.trim() }, { role: 'assistant', text: 'Sedang menganalisis data dan mencari di internet…', pending: true });
+      draw(); $('#ai-q', box).value = '';
+      try {
+        const r = await api('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: CONV.chat.filter(m => !m.pending).map(m => ({ role: m.role, text: m.text })) }) });
+        CONV.chat[CONV.chat.length - 1] = { role: 'assistant', text: r.text + (r.truncated ? '\n\n(Jawaban terpotong karena terlalu panjang.)' : ''), sources: r.sources };
+      } catch (ex) { CONV.chat[CONV.chat.length - 1] = { role: 'assistant', text: `⚠ ${ex.message}` }; }
+      draw();
+    };
+    $('#ai-form', box).onsubmit = e => { e.preventDefault(); send($('#ai-q', box).value); };
+    $('#ai-q', box).onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.target.value); } };
+    $$('[data-q]', box).forEach(b => b.onclick = () => send(b.dataset.q));
+    draw();
+    if (CONV.pending) { const q = CONV.pending; CONV.pending = null; send(q); }
+  };
+  const activity = box => {
+    const months = c.months, total = Object.values(c.volume).reduce((a, v) => a + v.reduce((x, y) => x + y, 0), 0), team = c.team_volume.reduce((a, b) => a + b, 0);
+    box.innerHTML = `${sectionHead('Chat Activity', `Volume aktivitas di 4 grup WhatsApp KULA dari export 8 Nov 2026 (posisi per ${tgl(c.cutoff)}). Pesan akun tim Communiverse/Mekari dipisahkan.`)}
+      <div class="grid g4">${kpi({ label: 'Member messages', value: fmt(total), ico: 'chat', desc: `${fmt(team)} pesan lain dari akun tim (tidak dihitung ke poin)` })}
+        ${kpi({ label: 'Active last 90 days', value: fmt(c.recent_active), ico: 'spark', color: 'var(--good)', desc: `Member yang mengirim pesan sejak ${tgl(c.recent_from)}` })}
+        ${kpi({ label: 'Joined groups', value: fmt(c.joins.reduce((a, b) => a + b, 0)), ico: 'users', desc: 'Pemberitahuan masuk/ditambahkan' })}
+        ${kpi({ label: 'Left groups', value: fmt(c.lefts.reduce((a, b) => a + b, 0)), ico: 'out', color: 'var(--bad)', desc: 'Pemberitahuan keluar/dikeluarkan' })}</div>
+      <section class="section">${sectionHead('Messages per Month', 'Jumlah pesan member di setiap grup.')}<div class="card"><div id="c-vol" class="chart tall"></div><div class="legend">${c.groups.map(g => `<span><i style="background:${gColor[g]}"></i>${GROUP_LABEL[g]}</span>`).join('')}</div></div></section>
+      <section class="section">${sectionHead('Joined vs Left', 'Pemberitahuan sistem WhatsApp per bulan.')}<div class="card"><div id="c-join" class="chart short"></div><div class="legend"><span><i style="background:${t.good}"></i>Joined</span><span><i style="background:${t.bad}"></i>Left</span></div></div></section>`;
+    mountChart($('#c-vol'), baseOpt({ tooltip: richTooltip(ps => { const i = (Array.isArray(ps) ? ps[0] : ps).dataIndex; return `<div class="tt"><div class="tt-head"><span class="tt-title">${monthLabel(months[i])}</span><span class="tt-val">${fmt(c.groups.reduce((a, g) => a + c.volume[g][i], 0))}</span></div>${c.groups.map(g => `<div class="tt-row"><span><i class="tt-key" style="background:${gColor[g]}"></i>${GROUP_LABEL[g]}</span><b>${fmt(c.volume[g][i])}</b></div>`).join('')}</div>`; }, 'axis'),
+      xAxis: axisCat(months.map(monthLabel)), yAxis: axisVal(), series: c.groups.map(g => ({ name: GROUP_LABEL[g], type: 'bar', stack: 'v', barMaxWidth: 36, itemStyle: { color: gColor[g], borderColor: t.surface, borderWidth: 1 }, data: c.volume[g] })) }));
+    mountChart($('#c-join'), baseOpt({ tooltip: richTooltip(ps => { const i = (Array.isArray(ps) ? ps[0] : ps).dataIndex; return `<div class="tt"><div class="tt-title">${monthLabel(months[i])}</div><div class="tt-row"><span>Joined</span><b>${c.joins[i]}</b></div><div class="tt-row"><span>Left</span><b>${c.lefts[i]}</b></div></div>`; }, 'axis'),
+      xAxis: axisCat(months.map(monthLabel)), yAxis: axisVal(), series: [{ name: 'Joined', type: 'bar', barMaxWidth: 16, itemStyle: { color: t.good, borderRadius: [3, 3, 0, 0] }, data: c.joins }, { name: 'Left', type: 'bar', barMaxWidth: 16, itemStyle: { color: t.bad, borderRadius: [3, 3, 0, 0] }, data: c.lefts }] }));
+  };
+  return sectionPage(view, 'conversations', 'Topics', [
+    { id: 'summary', label: 'Topic Summary', icon: 'chat', fn: summary },
+    { id: 'recommendations', label: 'Recommendations', icon: 'spark', fn: recommendations },
+    { id: 'ask', label: 'Ask AI', icon: 'bolt', fn: ask },
+    { id: 'activity', label: 'Chat Activity', icon: 'trend', fn: activity },
+  ], arg);
 }
 
 // =====================================================================
@@ -2060,27 +2206,27 @@ function showAuth(me = {}) {
 }
 
 async function pageUsers(view) {
-  setCrumbs([['Pengguna', '#/users']]);
+  setCrumbs([['Users', '#/users']]);
   const d = await api('/api/users', { method: 'GET' });
   const draw = data => {
     view.innerHTML = `
-    ${pageHead('Operasional', 'Pengguna', 'Siapa saja yang bisa membuka aplikasi ini. Admin melihat semua data member; Client hanya melihat ringkasan komunitas (Ringkasan, Segmen, Event, Metodologi) tanpa nama member.')}
+    ${pageHead('Operations', 'Users', 'Siapa saja yang bisa membuka aplikasi ini. Admin melihat semua data member; Client hanya melihat ringkasan komunitas (Ringkasan, Segmen, Event, Metodologi) tanpa nama member.')}
     <div class="grid g-side">
       <div class="card"><div class="card-head"><div><div class="card-title">Daftar akun (${data.users.length})</div><div class="card-sub">Reset password atau menonaktifkan akun langsung mengakhiri semua sesi akun itu</div></div></div>
-        ${table([{ t: 'Akun' }, { t: 'Peran' }, { t: 'Status' }, { t: 'Login terakhir' }, { t: '' }], data.users.map(u => [
+        ${table([{ t: 'Account' }, { t: 'Role' }, { t: 'Status' }, { t: 'Last login' }, { t: '' }], data.users.map(u => [
           `<b>${esc(u.display_name)}</b><div class="kpi-desc">${esc(u.username)}${u.username === data.me ? ' · kamu' : ''}</div>`,
-          u.role === 'admin' ? '<span class="chip tier">Admin</span>' : '<span class="chip">Client</span>',
-          u.active ? '<span class="chip good">Aktif</span>' : '<span class="chip bad">Nonaktif</span>',
+          `<span class="chip ${u.role === 'client' ? '' : 'tier'}">${esc(ROLE_LABEL[u.role] || u.role)}</span>`,
+          u.active ? '<span class="chip good">Active</span>' : '<span class="chip bad">Inactive</span>',
           u.last_login ? esc(u.last_login.replace('T', ' ').slice(0, 16)) : '<span class="muted">belum pernah</span>',
           `<div class="row" style="display:flex;gap:6px;justify-content:flex-end"><button class="btn ghost" data-reset="${esc(u.username)}">Reset password</button>${u.username === data.me ? '' : `<button class="btn ghost" data-active="${esc(u.username)}" data-to="${u.active ? 0 : 1}">${u.active ? 'Nonaktifkan' : 'Aktifkan'}</button>`}</div>`]))}</div>
-      <form class="card" id="new-user"><div class="card-title">Tambah akun</div><div class="card-sub" style="margin-bottom:12px">Berikan username & password ke orangnya lewat jalur pribadi.</div>
+      <form class="card" id="new-user"><div class="card-title">Add account</div><div class="card-sub" style="margin-bottom:12px">Berikan username & password ke orangnya lewat jalur pribadi.</div>
         <label class="fld">Nama tampilan<input class="input" name="display_name" required placeholder="mis. Tim KULA Mekari"></label>
         <label class="fld">Username<input class="input" name="username" required placeholder="mis. kula.client"></label>
-        <label class="fld">Peran<select class="select" name="role"><option value="client">Client — ringkasan komunitas saja</option><option value="admin">Admin — semua data</option></select></label>
+        <label class="fld">Peran<select class="select" name="role">${[['client', 'hanya-baca + approve/decline pendaftar'], ['event_officer', 'kelola activity + follow-up'], ['community_officer', 'follow-up & broadcast'], ['community_manager', 'kelola activity, follow-up, import'], ['developer', 'akses penuh'], ['owner', 'akses penuh']].map(([v, d]) => `<option value="${v}">${ROLE_LABEL[v]} — ${d}</option>`).join('')}</select></label>
         <label class="fld">Password awal<input class="input" type="password" name="password" required minlength="10" autocomplete="new-password" placeholder="minimal 10 karakter"></label>
-        <div class="auth-err" id="nu-err"></div><button class="btn" type="submit">${icon('plus')} Tambah akun</button></form>
+        <div class="auth-err" id="nu-err"></div><button class="btn" type="submit">${icon('plus')} Add account</button></form>
     </div>
-    <section class="section">${sectionHead('Keamanan', '')}${callout('Password disimpan dalam bentuk hash (PBKDF2), bukan teks asli. Sesi berakhir otomatis setelah 12 jam. Setelah 5 kali salah password, login dikunci 15 menit. Akun Client tidak bisa membuka data per member walaupun alamat halaman diubah — pembatasannya dilakukan di server. Semua login, pembuatan akun, dan reset password tercatat di Jejak Audit (Data & Sumber).', 'good', 'check')}</section>`;
+    <section class="section">${sectionHead('Security', '')}${callout('Password disimpan dalam bentuk hash (PBKDF2), bukan teks asli. Sesi berakhir otomatis setelah 12 jam. Setelah 5 kali salah password, login dikunci 15 menit. Akun Client tidak bisa membuka data per member walaupun alamat halaman diubah — pembatasannya dilakukan di server. Semua login, pembuatan akun, dan reset password tercatat di Jejak Audit (Data & Sumber).', 'good', 'check')}</section>`;
     $('#new-user').onsubmit = async e => {
       e.preventDefault();
       try { draw(await api('/api/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(e.target))) })); toast('Akun ditambahkan'); }
@@ -2107,7 +2253,9 @@ async function boot() {
   const me = await (await fetch('/api/me')).json();
   if (!me.user) { showAuth(me); return; }
   S.user = me.user;
-  if (S.user.role !== 'admin') { S.mode = 'client'; $('#mode-ctrl').style.display = 'none'; }
+  S.user.caps ||= S.user.role === 'client' ? ['decide'] : ['methodology', 'users', 'import', 'activities', 'followup', 'decide'];  // demo shim sends no caps
+  if (S.user.role === 'client') { S.mode = 'client'; $('#mode-ctrl').style.display = 'none'; }
+  else if (!['admin', 'client'].includes(S.mode)) S.mode = 'admin';
   $('#menu-btn').innerHTML = icon('menu');
   $('#menu-btn').onclick = () => $('#sidebar').classList.toggle('open');
   $('#theme-btn').onclick = () => { const next = T().dark ? 'light' : 'dark'; document.documentElement.dataset.theme = next; store.set('cv-theme', next); applyThemeIcon(); route(); };

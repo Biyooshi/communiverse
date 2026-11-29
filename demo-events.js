@@ -8,16 +8,16 @@
   const ROLES = ['MC', 'Moderator', 'Speaker', 'Narasumber', 'Panelis', 'Host', 'Fasilitator', 'Volunteer / Panitia'];
   const FORMATS = ['Offline', 'Online', 'Hybrid'], STATUSES = ['Rencana', 'Persiapan', 'Berjalan', 'Selesai', 'Dibatalkan'];
   const PHASES = ['Pra-event', 'Hari H', 'Pasca-event'];
-  const DECISIONS = { pending: 'Menunggu review', approved: 'Disetujui', declined: 'Ditolak' };
+  const DECISIONS = { pending: 'Pending review', approved: 'Approved', declined: 'Declined' };
   const TEMPLATE = {
     'Pra-event': ['Tentukan tema, tujuan, dan target peserta', 'Konfirmasi speaker / narasumber', 'Tentukan MC dan moderator', 'Booking venue atau siapkan link meeting',
       'Desain dan sebar poster', 'Bagikan link form pendaftaran ke audiens', 'Umumkan di grup WhatsApp KULA', 'Review dan approve pendaftar', 'Kirim reminder H-1 ke peserta'],
     'Hari H': ['Cek venue, peralatan, dan link', 'Absensi peserta', 'Dokumentasi foto / video'],
     'Pasca-event': ['Kirim form feedback', 'Update kehadiran di aplikasi', 'Catat kontributor di aplikasi', 'Bagikan materi dan dokumentasi', 'Rekap dan laporan event'],
   };
-  const DETAIL_STEPS = [['date', 'Tetapkan tanggal event'], ['time', 'Tetapkan jam'], ['location', 'Tetapkan lokasi / link meeting'], ['pic', 'Tentukan PIC event'], ['form', 'Buat form pendaftaran']];
-  const HEARD = ['Grup WhatsApp KULA', 'Instagram', 'LinkedIn', 'Teman / rekan kerja', 'Email / newsletter', 'Lainnya'];
-  const STD = [['name', 'Nama lengkap', true], ['email', 'Email', true], ['phone', 'Nomor WhatsApp', true], ['origin', 'Berangkat dari kota / kabupaten mana?', true], ['company', 'Perusahaan', false], ['job_role', 'Jabatan', false], ['heard_from', 'Tahu event ini dari mana?', false]];
+  const DETAIL_STEPS = [['date', 'Set the date'], ['time', 'Set the time'], ['location', 'Set location / meeting link'], ['pic', 'Assign the activity PIC'], ['form', 'Create the registration form']];
+  const HEARD = ['KULA WhatsApp group', 'Instagram', 'LinkedIn', 'Friend / colleague', 'Email / newsletter', 'Other'];
+  const STD = [['name', 'Full name', true], ['email', 'Email', true], ['phone', 'WhatsApp number', true], ['origin', 'Which city / regency are you coming from?', true], ['company', 'Company', false], ['job_role', 'Job title', false], ['heard_from', 'Where did you hear about this activity?', false]];
   const details = e => DETAIL_STEPS.map(([k, label]) => ({ key: k, label, done: k === 'form' ? !!e.form_token : !!String(e[k] || '').trim() }));
   const TIERS = [['Champion', 250], ['Contributor', 150], ['Engaged', 80], ['Observer', 30], ['Passive', 0]];
   const tierOf = p => TIERS.find(([, lo]) => p >= lo)[0];
@@ -343,6 +343,7 @@
   // patch existing (frozen) API responses so recorded contributors / attendance show up in scores and profiles
   function patch(ep, data) {
     const db = load();
+    if (ep === 'conversations' && data.topics_recent) return topics(data);
     if (!db.contributors.length && !Object.values(db.events).some(e => e.registrants.some(r => r.attended))) return data;
     if (ep === 'members' && data.members) return { ...data, members: data.members.map(m => liveMember(db, m.id) || m) };
     if (ep.startsWith('member/') && data.member) {
@@ -355,12 +356,62 @@
     return data;
   }
 
+
+  // ---- pages added 29-30 Nov 2026 (Action Center CRM, Topics, Living Documents, Ask AI) built from the Admin bundle ----
+  const FKEY = 'cv-demo-followups-v1';
+  const loadF = () => { try { return JSON.parse(localStorage.getItem(FKEY)) || {}; } catch (e) { return {}; } };
+  const NEXT = { Passive: ['Observer', 30], Observer: ['Engaged', 80], Engaged: ['Contributor', 150], Contributor: ['Champion', 250] };
+  function crm(canWrite) {
+    const db = load(), ms = memberList();
+    const contacts = Object.fromEntries(ms.map(m => { const d = detail(m.id) || {}; return [m.id, { email: d.email || '', phone: normPhone(d.phone) || '' }]; }));
+    const live = m => liveMember(db, m.id) || m;
+    const levelup = ms.filter(m => !m.churn).map(live).filter(m => NEXT[m.tier] && m.score > 0 && NEXT[m.tier][1] - m.score > 0 && NEXT[m.tier][1] - m.score <= 20)
+      .map(m => ({ id: m.id, tier: m.tier, next: NEXT[m.tier][0], score: m.score, gap: NEXT[m.tier][1] - m.score })).sort((a, b) => a.gap - b.gap);
+    const leads = {};
+    Object.values(db.events).forEach(e => e.registrants.filter(r => !r.member_id).forEach(r => {
+      const k = 'lead:' + (r.email || r.phone || r.name.toLowerCase());
+      const x = leads[k] ||= { key: k, name: r.name, email: r.email, phone: r.phone, company: r.company, activities: [], source: ['Activity di aplikasi (demo)'] };
+      x.activities.push({ name: e.name, date: e.date, status: DECISIONS[r.decision] });
+    }));
+    const L = Object.values(leads).map(x => ({ ...x, count: x.activities.length, last: x.activities.map(a => a.date).sort().pop() || '' }));
+    const today = now().slice(0, 10), activity = [];
+    Object.values(db.events).forEach(e => {
+      const p = e.registrants.filter(r => r.decision === 'pending');
+      if (p.length) activity.push({ key: `act:${e.event_id}:pending`, kind: 'Review registrants', event_id: e.event_id, activity: e.name, date: e.date, count: p.length, text: `${p.length} pendaftar menunggu approve/decline.` });
+      if (e.date && e.date < today) e.registrants.filter(r => r.decision === 'approved' && r.attended === false).forEach(r => activity.push({ key: `act:${r.reg_id}:absent`, kind: 'Approved, absent', event_id: e.event_id, activity: e.name, date: e.date, member_id: r.member_id, name: r.name, email: r.email, phone: r.phone, text: 'Sudah disetujui tapi tidak hadir — tanyakan alasannya & undang ke activity berikutnya.' }));
+    });
+    const acts = (B('actions')?.actions || []).filter(a => a.action_type === 'Verifikasi data');
+    return { statuses: ['To do', 'Contacted', 'Replied', 'Converted', 'Not interested'], can_followup: canWrite, followups: loadF(),
+      inactive: ms.filter(m => m.suggest).map(m => ({ id: m.id, suggest: m.suggest })), levelup, winback: ms.filter(m => m.churn).map(m => ({ id: m.id, churn: m.churn, exit_note: m.exit_note })),
+      leads: L, activity, checks: acts.map(a => ({ action_id: a.action_id, title: a.title, reason: a.reason, member_id: a.member_id, priority: a.priority })), contacts,
+      app_events: Object.values(db.events).map(e => ({ event_id: e.event_id, name: e.name, date: e.date, registrants: e.registrants })) };
+  }
+  function topics(c) {   // old bundle shape -> aggregated shape (no message examples, no per-person data)
+    const strip = d => Object.fromEntries(Object.entries(d).map(([g, l]) => [g, l.map(x => ({ word: x.word, count: x.count }))]));
+    const rising = Object.fromEntries(c.groups.map(g => { const rec = c.topics_recent[g] || [], all = c.topics_all[g] || []; const tr = rec.reduce((a, x) => a + x.count, 0) || 1, ta = all.reduce((a, x) => a + x.count, 0) || 1;
+      return [g, rec.filter(x => x.count >= 3 && x.count / tr >= 1.5 * ((all.find(y => y.word === x.word)?.count || 0) / ta)).map(x => x.word)]; }));
+    return { cutoff: c.cutoff, recent_from: c.recent_from, groups: c.groups, months: c.months, volume: c.volume, team_volume: c.team_volume, joins: c.joins, lefts: c.lefts,
+      recent_active: Object.keys(c.recent_by_member || {}).length, topics_recent: strip(c.topics_recent), topics_all: strip(c.topics_all), rising, assistant: false };
+  }
+  function extraApi(ep, method, body, canWrite) {
+    if (ep === 'crm') return ctx.bundle ? ok(crm(canWrite)) : err('Masuk Admin untuk membuka Action Center.', 403);
+    if (ep.startsWith('followups/')) {
+      if (!canWrite) return err('Peran kamu tidak bisa mengubah follow-up.', 403);
+      const f = loadF(); f[decodeURIComponent(ep.slice(10))] = { ...body, updated_by: 'admin', updated_at: now() }; localStorage.setItem(FKEY, JSON.stringify(f)); return ok({ saved: true });
+    }
+    if (ep === 'livedocs') return ok({ last: null, can_sync: false, sources: { members: 'https://docs.google.com/spreadsheets/', activities: 'https://docs.google.com/spreadsheets/' } });
+    if (ep.startsWith('livedocs/')) return err('Sync living documents hanya tersedia di aplikasi dengan server.', 403);
+    if (ep === 'assistant') return method === 'GET' ? ok({ enabled: false }) : err('Ask AI hanya tersedia di aplikasi dengan server (butuh kredensial Anthropic).', 503);
+    return null;
+  }
   window.DemoEvents = {
-    isEventApi: ep => ep === 'app-events' || ep === 'event-options' || ep === 'contributors' || /^(app-events|registrations|public)\//.test(ep),
+    isEventApi: ep => ['app-events', 'event-options', 'contributors', 'crm', 'livedocs', 'assistant'].includes(ep) || /^(app-events|registrations|public|followups|livedocs)\//.test(ep),
     async call(ep, method, opts, { bundle, period, canWrite, actor }) {
       ctx = { bundle, period }; if (!bundle) index = null;
       const ct = (opts?.headers?.['Content-Type'] || opts?.headers?.['content-type'] || '').toLowerCase();
       const body = method === 'POST' && ct.includes('json') ? JSON.parse(opts.body || '{}') : (method === 'POST' && !ct.includes('csv') ? {} : null);
+      const x = extraApi(ep, method, method === 'POST' && ct.includes('json') ? JSON.parse(opts.body || '{}') : {}, canWrite);
+      if (x) return x;
       const r = await handle(ep, method, method === 'POST' && ct.includes('csv') ? null : (body || (method === 'POST' ? {} : null)), ct.includes('csv') ? opts.body : null, canWrite, actor);
       return r;
     },

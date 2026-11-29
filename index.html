@@ -29,12 +29,13 @@
     <div class="main">
       <header class="topbar">
         <button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu"></button>
+        <button class="icon-btn" id="back-btn" hidden aria-label="Back" data-tip="Back"><svg class="i" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
         <div class="crumbs" id="crumbs"></div>
         <div class="top-actions">
           <button class="icon-btn" data-palette="1" data-tip="Akses cepat: cari member &amp; daftar penting (Ctrl+K)" aria-label="Akses cepat"><svg class="i" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg></button>
-          <select id="period" class="select" aria-label="Periode laporan"></select>
+          <select id="period" class="select" aria-label="Report period"></select>
           <div class="seg-ctrl" id="mode-ctrl" role="tablist" aria-label="Mode tampilan">
-            <button data-mode="admin">Admin</button><button data-mode="client">Client</button>
+            <button data-mode="admin">Team</button><button data-mode="client">Client</button>
           </div>
           <button class="icon-btn" id="theme-btn" aria-label="Ganti tema"></button>
         </div>
