@@ -55,6 +55,11 @@
     if (ep === 'logout' && method === 'POST') { ss.del(SKEY); bundle = null; try { localStorage.setItem('cv-mode', 'client'); } catch (e) { } return json({ ok: true }); }
     if (method !== 'GET') return json({ error: 'Demo bersifat hanya-baca: perubahan tidak disimpan.' }, 403);
     if (ep === 'me') return json({ user: bundle ? ADMIN_USER : CLIENT_USER, setup_required: false });
+    // event management (checklist, registrants, contributors) needs the live server: the demo shows it empty
+    const ROLES = ['MC', 'Speaker', 'Moderator', 'Host', 'Panelis', 'Narasumber', 'Fasilitator', 'Volunteer / Panitia'];
+    if (ep === 'app-events') return json({ events: [], template: {}, phases: [], roles: ROLES, formats: [], statuses: [], contrib_points: 20, can_write: false });
+    if (ep === 'event-options') return json({ events: [], roles: ROLES, contrib_points: 20, can_write: false });
+    if (ep.startsWith('app-events/')) return json({ error: 'Tidak tersedia di demo.' }, 404);
     const mode = u.searchParams.get('mode') || 'client';
     if (bundle && mode === 'admin') {
       const p = u.searchParams.get('period') || bundle.default_period;

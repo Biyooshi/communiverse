@@ -17,6 +17,7 @@ const SEGMENTS = ['Marketing', 'HR', 'Business Owner'];
 const TIERS = ['Champion', 'Contributor', 'Engaged', 'Observer', 'Passive'];
 const TIER_MIN = { Champion: 250, Contributor: 150, Engaged: 80, Observer: 30, Passive: 0 };
 const NEXT = { Passive: ['Observer', 30], Observer: ['Engaged', 80], Engaged: ['Contributor', 150], Contributor: ['Champion', 250] };
+const CONTRIB_PTS = 20;  // points per contributor role (server: events_app.CONTRIB_POINTS)
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 
 const ICONS = {
@@ -313,7 +314,7 @@ function drawerPos() {
 }
 function closeDrawer() { $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#drawer-backdrop').classList.remove('open'); }
 $('#drawer-backdrop').onclick = closeDrawer;
-addEventListener('keydown', e => { if (e.key === 'Escape') { closeDrawer(); hidePopNow(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (MODAL.classList.contains('open')) { closeModal(); return; } closeDrawer(); hidePopNow(); } });
 document.addEventListener('click', e => {
   const info = e.target.closest('[data-info]');
   if (info) { e.preventDefault(); e.stopPropagation(); showInfo(info); POP.dataset.pinned = '1'; return; }
@@ -365,7 +366,7 @@ function renderNav(active) {
   let html = '', grp = '';
   for (const r of ROUTES.filter(r => admin() || r.client)) {
     if (r.group !== grp) { grp = r.group; html += `<div class="nav-group">${grp}</div>`; }
-    const on = active === r.id || (active === 'member' && r.id === 'members') || (active === 'event' && r.id === 'events');
+    const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev') && r.id === 'events');
     const cnt = r.id === 'actions' ? S.openActions : r.id === 'activate' ? S.noevCount : null;
     html += `<a class="nav-item ${on ? 'active' : ''}" href="#/${r.id}">${icon(r.icon)}<span>${r.label}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`;
   }
@@ -383,14 +384,14 @@ async function route() {
   const { page, arg } = parseHash();
   const r = ROUTES.find(x => x.id === page);
   closeDrawer(); POP.classList.remove('show'); popFor = null;
-  if (!admin() && !(r?.client) && page !== 'event') { location.hash = '#/overview'; return; }
+  if (!admin() && !(r?.client) && page !== 'event' && page !== 'ev') { location.hash = '#/overview'; return; }
   renderNav(page);
   disposeCharts(); GROUPS = {};
   $('#sidebar').classList.remove('open');
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
-    const fn = { overview: pageOverview, members: pageMembers, activate: pageActivate, conversations: pageConversations, member: pageMember, tiers: pageTiers, segments: pageSegments, events: pageEvents, event: pageEvent, actions: pageActions, data: pageData, users: pageUsers, method: pageMethod }[page] || pageOverview;
+    const fn = { overview: pageOverview, members: pageMembers, activate: pageActivate, conversations: pageConversations, member: pageMember, tiers: pageTiers, segments: pageSegments, events: pageEvents, event: pageEvent, ev: pageAppEvent, actions: pageActions, data: pageData, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     scrollTo({ top: 0 });
   } catch (err) {
@@ -825,15 +826,17 @@ async function pageMember(view, id) {
 
   <section class="section">${sectionHead('Poin &amp; Aktivitas', `Dihitung dari export WhatsApp dan absensi event, dengan aturan yang sama seperti laporan bulanan. Posisi per ${tgl(d.points.cutoff)}.`)}
     <div class="grid g3">
-      <div class="card"><div class="card-head"><div><div class="card-title">Rincian poin</div><div class="card-sub">20 poin per event + 1 poin per pesan WA</div></div>${d.rank ? `<span class="chip tier">Peringkat #${d.rank.pos} dari ${d.rank.of}</span>` : ''}</div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Rincian poin</div><div class="card-sub">20 poin per event + 20 poin per peran kontributor + 1 poin per pesan WA</div></div>${d.rank ? `<span class="chip tier">Peringkat #${d.rank.pos} dari ${d.rank.of}</span>` : ''}</div>
         ${d.points.total ? `<div id="c-pts" style="height:90px"></div>` : `<div class="empty" style="padding:18px">${icon('info', 'i')}<p>Belum ada poin: tidak pernah mengirim pesan di grup dan tidak pernah tercatat hadir event.</p></div>`}
-        <dl class="kv" style="grid-template-columns:1fr auto;margin-top:8px"><dt>${d.points.events} event × 20</dt><dd class="num">${d.points.event_points} poin</dd><dt>${d.points.wa} pesan WA × 1</dt><dd class="num">${d.points.wa_points} poin</dd><dt style="color:var(--ink);font-weight:800">Total</dt><dd class="num" style="font-weight:800">${d.points.total} poin</dd></dl>
+        <dl class="kv" style="grid-template-columns:1fr auto;margin-top:8px"><dt>${d.points.events} event × 20</dt><dd class="num">${d.points.event_points} poin</dd><dt>${d.points.wa} pesan WA × 1</dt><dd class="num">${d.points.wa_points} poin</dd>${d.points.contrib ? `<dt>${d.points.contrib} peran kontributor × ${d.points.contrib_each}</dt><dd class="num">${d.points.contrib_points} poin</dd>` : ''}<dt style="color:var(--ink);font-weight:800">Total</dt><dd class="num" style="font-weight:800">${d.points.total} poin</dd></dl>
+        ${d.points_live && d.points_live.total !== d.points.total ? `<div style="margin-top:12px">${callout(`<strong>Poin terkini: ${fmt(d.points_live.total)} (${esc(d.points_live.tier)}).</strong> Sudah termasuk aktivitas yang dicatat setelah ${tgl(d.points.cutoff)}${d.points_live.contrib ? `, termasuk ${d.points_live.contrib} peran kontributor (+${d.points_live.contrib_points} poin)` : ''}.`, 'good', 'check')}</div>` : ''}
         ${d.snapshots.length ? `<div class="kpi-desc" style="margin-top:10px">Di laporan: ${d.snapshots.map(x => `${esc(x.label)} ${fmt(x.score)} (${esc(x.tier)})`).join(' · ')}</div>` : ''}</div>
       <div class="card" style="grid-column:span 2"><div class="card-head"><div><div class="card-title">Perkembangan poin per bulan</div><div class="card-sub">Poin kumulatif (garis) dan aktivitas tiap bulan (batang). Garis putus-putus = batas tier.</div></div></div>
         ${d.history.length ? `<div id="c-hist" style="height:230px"></div>` : '<div class="kpi-desc">Belum ada aktivitas tercatat.</div>'}</div>
     </div>
     <div class="grid g2" style="margin-top:16px">
       <div class="card"><div class="card-head"><div><div class="card-title">Event yang dihadiri (${d.known_events.length})</div><div class="card-sub">Dari tab absensi Master Event</div></div></div>
+        ${d.contributions?.length ? `<div class="card-title" style="margin:4px 0 6px">Menjadi kontributor (${d.contributions.length})</div>${d.contributions.map(c => `<a class="mrow" href="#/${c.event_link}"><span class="kpi-ico" style="background:var(--brand-soft);color:var(--brand)">${icon('mic')}</span><div class="grow"><div style="font-weight:700">${esc(c.name)}</div><div class="kpi-desc">${tgl(c.date)} · ${esc(c.role)} · +${c.points} poin</div></div>${icon('right')}</a>`).join('')}<div class="card-title" style="margin:14px 0 6px">Event yang dihadiri</div>` : ''}
         ${d.known_events.length ? d.known_events.map(x => `<a class="mrow" href="${x.i != null ? `#/event/${x.i}` : '#/events'}"><span class="kpi-ico" style="background:var(--good-soft);color:var(--good)">${icon('check')}</span><div class="grow"><div style="font-weight:700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)} · ${esc(x.role)}</div></div>${icon('right')}</a>`).join('') : '<div class="kpi-desc">Belum pernah tercatat hadir di event.</div>'}</div>
       <div class="card"><div class="card-head"><div><div class="card-title">Mendaftar tapi tidak hadir (${d.missed_events.length})</div><div class="card-sub">Kandidat untuk diingatkan di event berikutnya</div></div></div>
         ${d.missed_events.length ? d.missed_events.map(x => `<div class="mrow" style="cursor:default"><span class="kpi-ico" style="background:var(--bad-soft);color:var(--bad)">${icon('x')}</span><div class="grow"><div style="font-weight:700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)} · kolom kehadiran FALSE</div></div></div>`).join('') : '<div class="kpi-desc">Tidak ada.</div>'}
@@ -850,6 +853,7 @@ async function pageMember(view, id) {
       <div class="card"><div class="card-head"><div><h2 style="font-size:17px">Tercatat di Metrik</h2><div class="card-sub">Angka komunitas yang ikut dibentuk oleh member ini</div></div></div>
         ${d.in_metrics.length ? d.in_metrics.map(x => `<a class="mrow" href="#/${x.link}"><span class="kpi-ico">${icon('trend')}</span><div class="grow"><div style="font-weight:700">${esc(x.label)}</div><div class="kpi-desc">${esc(x.detail)}</div></div>${icon('right')}</a>`).join('') : '<div class="kpi-desc">Belum masuk ke metrik mana pun yang punya data per orang.</div>'}</div>
       <div class="card"><div class="card-head"><div><h2 style="font-size:17px">Tindak Lanjut</h2><div class="card-sub">Rekomendasi aksi untuk member ini</div></div></div>
+        <div class="card flat acard" style="--p:var(--good);margin-bottom:10px"><div style="font-weight:700">Jadi kontributor di sebuah event?</div><div class="kpi-desc">Catat perannya (MC, speaker, moderator, dan lainnya). Setiap peran langsung menambah ${CONTRIB_PTS} poin, setara hadir 1 event.</div><button class="btn" id="mp-contrib">${icon('mic')} Catat sebagai kontributor</button></div>
         ${m.suggest ? `<div class="card flat acard" style="--p:var(--brand);margin-bottom:10px"><div class="chips"><span class="chip tier">Saran aktivasi</span><span class="chip">Prioritas ${esc(m.suggest.priority)}</span></div><div style="font-weight:700">${esc(m.suggest.action)}</div><div class="kpi-desc">${m.suggest.reasons.map(esc).join(' · ')}</div><button class="btn" data-activate="${m.id}">${icon('plus')} Masukkan ke Action Center</button></div>` : ''}
         ${d.actions.length ? d.actions.map(a => actionEditor(a)).join('') : (m.suggest ? '' : '<div class="kpi-desc">Tidak ada aksi terbuka.</div>')}</div>
     </div>
@@ -858,6 +862,7 @@ async function pageMember(view, id) {
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><div class="card-head"><div><h2 style="font-size:17px">Profil</h2><div class="card-sub">Klik nilai bergaris untuk melihat member lain yang sama</div></div></div>
       <dl class="kv">
+        <dt>Perusahaan</dt><dd>${esc(m.company || '—')}</dd><dt>Jabatan</dt><dd>${esc(m.role || '—')}</dd>
         <dt>Email</dt><dd>${esc(d.email || '—')}</dd><dt>WhatsApp</dt><dd>${esc(d.phone || '—')}</dd>
         <dt>LinkedIn</dt><dd>${d.linkedin?.startsWith('http') ? `<a class="link" href="${esc(d.linkedin)}" target="_blank" rel="noopener">Buka profil</a>` : esc(d.linkedin || '—')}</dd>
         <dt>Segmen</dt><dd>${same('segment', m.segment, 'segmen')}</dd><dt>Industri</dt><dd>${same('industry', m.industry, 'industri')}</dd>
@@ -881,18 +886,20 @@ async function pageMember(view, id) {
       : callout('Profil ini hanya bersumber dari database registrasi. Nama member belum disebut di laporan bulanan atau PDF.')}
   </section>`;
   bindActionEditors(view);
+  $('#mp-contrib').onclick = () => openContributorModal({ memberId: m.id, onDone: () => route() });
   const t = T();
   if (d.points.total) mountChart($('#c-pts'), baseOpt({ grid: { left: 0, right: 0, top: 8, bottom: 8 }, xAxis: { type: 'value', show: false, max: d.points.total }, yAxis: { type: 'category', show: false, data: [''] },
-    tooltip: richTooltip(p => ttHead(p.seriesName, `${p.value} poin`, p.seriesIndex === 0 ? `${d.points.events} event × 20 poin` : `${d.points.wa} pesan × 1 poin`) + '</div>'),
+    tooltip: richTooltip(p => ttHead(p.seriesName, `${p.value} poin`, [`${d.points.events} event × 20 poin`, `${d.points.wa} pesan × 1 poin`, `${d.points.contrib} peran × ${d.points.contrib_each} poin`][p.seriesIndex]) + '</div>'),
     series: [{ name: 'Dari event', type: 'bar', stack: 'p', barWidth: 34, itemStyle: { color: t.good, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, color: '#fff', fontWeight: 700, formatter: 'Event {c}' }, data: [d.points.event_points] },
-      { name: 'Dari pesan WA', type: 'bar', stack: 'p', itemStyle: { color: t.brand, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, color: '#fff', fontWeight: 700, formatter: 'WA {c}' }, data: [d.points.wa_points] }] }));
+      { name: 'Dari pesan WA', type: 'bar', stack: 'p', itemStyle: { color: t.brand, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, color: '#fff', fontWeight: 700, formatter: 'WA {c}' }, data: [d.points.wa_points] },
+      ...(d.points.contrib_points ? [{ name: 'Dari peran kontributor', type: 'bar', stack: 'p', itemStyle: { color: t.warn, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, color: '#fff', fontWeight: 700, formatter: 'Kontributor {c}' }, data: [d.points.contrib_points] }] : [])] }));
   if (d.history.length) {
     const H = d.history, maxP = Math.max(...H.map(h => h.score), 90);
     const marks = [['Observer', 30], ['Engaged', 80], ['Contributor', 150], ['Champion', 250]].filter(x => x[1] <= maxP * 1.15);
     mountChart($('#c-hist'), baseOpt({ grid: { left: 8, right: 70, top: 16, bottom: 8, containLabel: true },
-      tooltip: richTooltip(ps => { const h = H[(Array.isArray(ps) ? ps[0] : ps).dataIndex]; return ttHead(monthLabel(h.month), `${fmt(h.score)} poin`, `Tier ${h.tier}`) + `<div style="display:grid;grid-template-columns:1fr auto;gap:2px 16px"><span>Pesan WA bulan ini</span><b>${h.wa}</b><span>Event bulan ini</span><b>${h.events}</b></div></div>`; }, 'axis'),
+      tooltip: richTooltip(ps => { const h = H[(Array.isArray(ps) ? ps[0] : ps).dataIndex]; return ttHead(monthLabel(h.month), `${fmt(h.score)} poin`, `Tier ${h.tier}`) + `<div style="display:grid;grid-template-columns:1fr auto;gap:2px 16px"><span>Pesan WA bulan ini</span><b>${h.wa}</b><span>Event bulan ini</span><b>${h.events}</b>${h.contrib_points ? `<span>Poin kontributor</span><b>${h.contrib_points}</b>` : ''}</div></div>`; }, 'axis'),
       xAxis: axisCat(H.map(h => monthLabel(h.month))), yAxis: axisVal({ min: 0 }),
-      series: [{ name: 'Poin bulan ini', type: 'bar', barMaxWidth: 18, itemStyle: { color: t.tier[3], borderRadius: [3, 3, 0, 0] }, data: H.map(h => h.wa + 20 * h.events) },
+      series: [{ name: 'Poin bulan ini', type: 'bar', barMaxWidth: 18, itemStyle: { color: t.tier[3], borderRadius: [3, 3, 0, 0] }, data: H.map(h => h.wa + 20 * h.events + (h.contrib_points || 0)) },
         { name: 'Poin kumulatif', type: 'line', symbolSize: 7, lineStyle: { width: 2, color: t.brand }, itemStyle: { color: t.brand }, data: H.map(h => h.score),
           markLine: { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: t.line2 }, label: { formatter: p => p.name, color: t.muted, fontSize: 10 }, data: marks.map(([n, v]) => ({ name: n, yAxis: v })) } }] }));
   }
@@ -936,7 +943,7 @@ async function pageTiers(view) {
     <div class="grid g3">${r.er_breakdown.map(x => kpi({ label: x.label, value: esc(x.value), pop: pop(x.label, esc(x.value), esc(x.detail[0]), ER_PEOPLE[x.label] || [], +(x.detail[0].match(/\d[\d,]*/)?.[0] || '0').replace?.(',', '') || undefined), ico: x.label.startsWith('WhatsApp') ? 'chat' : x.label.startsWith('Event') ? 'calendar' : 'heart', desc: `${esc(ER_TEXT[x.label] || '')}<br>${esc(x.detail.join(' · '))}` })).join('')}</div>
   </section>
   <section class="section">
-    ${sectionHead('Sistem Tier', 'Setiap aktivitas dikonversi menjadi poin: 1 poin per pesan WhatsApp dan 20 poin per event yang benar-benar dihadiri. Total poin menentukan tier.')}
+    ${sectionHead('Sistem Tier', 'Setiap aktivitas dikonversi menjadi poin: 1 poin per pesan WhatsApp, 20 poin per event yang benar-benar dihadiri, dan 20 poin per peran kontributor (MC, speaker, moderator, dll.). Total poin menentukan tier.')}
     <div class="grid g-side">
       <div class="card"><div class="card-head"><div><div class="card-title">Jumlah member per tier</div><div class="card-sub">${fmt(total)} member aktif</div></div></div><div id="c-tiers" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
       <div class="card"><div class="card-head"><div class="card-title">Kriteria tier</div></div>
@@ -1035,14 +1042,21 @@ async function pageEvents(view) {
   await members();
   const ev = await api('/api/events');
   const o = await api('/api/overview');
+  const AE = await api('/api/app-events');
   setCrumbs([['Event', '#/events']]);
   const E = ev.events;
   S.eventsAll = E;
-  if (!E.length) { view.innerHTML = empty('Belum ada data event', 'Laporan bulanan belum memuat rekap event.'); return; }
+  const addBtn = AE.can_write ? `<button class="btn" id="ev-add">${icon('plus')} Tambah event</button>` : '';
+  const managed = `<section class="section" style="margin-top:0">${sectionHead('Event yang Dikelola di Aplikasi', 'Event baru beserta checklist persiapan, pendaftar (approve / decline), dan kontributornya. Klik kartu untuk membuka detail.', '')}
+    ${AE.events.length ? `<div class="grid g3">${AE.events.map(appEventCard).join('')}</div>` : empty('Belum ada event yang dikelola di aplikasi', AE.can_write ? 'Klik <b>Tambah event</b> untuk membuat event baru lengkap dengan checklist persiapannya.' : 'Tim Communiverse belum menambahkan event baru.', 'calendar')}</section>`;
+  const bindAdd = () => { const b = $('#ev-add'); if (b) b.onclick = () => openEventModal(AE); };
+  if (!E.length) { view.innerHTML = pageHead('Event', 'Event KULA', '', addBtn) + managed; bindAdd(); return; }
   const reg = E.reduce((s, e) => s + e.reg, 0), att = E.reduce((s, e) => s + e.att, 0);
   const fb = E.filter(e => e.feedback);
   view.innerHTML = `
-  ${pageHead('Rekap kumulatif', 'Event KULA', `${E.length} event sejak ${tgl(E[0].date)}. Lihat tingkat kehadiran setiap event dan buka detailnya untuk melihat kontributor, feedback, dan peserta.`)}
+  ${pageHead('Rekap kumulatif', 'Event KULA', `${E.length} event sejak ${tgl(E[0].date)}. Lihat tingkat kehadiran setiap event dan buka detailnya untuk melihat kontributor, feedback, dan peserta.`, addBtn)}
+  ${managed}
+  <h2 class="sub-title">Rekap event dari laporan bulanan</h2>
   <div class="grid g4">
     ${kpi({ label: 'Total event', value: E.length, ico: 'calendar', desc: `${tgl(E[0].date)} – ${tgl(E[E.length - 1].date)}` })}
     ${kpi({ label: 'Total pendaftar', value: fmt(reg), ico: 'users', desc: `Rata-rata ${Math.round(reg / E.length)} per event` })}
@@ -1057,6 +1071,7 @@ async function pageEvents(view) {
   ${admin() && ev.later?.length ? `<section class="section">${sectionHead('Event Setelah Periode Laporan', 'Pendaftaran yang sudah masuk di sheet Master Event untuk event November–Desember. Belum masuk hitungan poin periode ini.')}<div class="grid g3">${ev.later.map(x => { const ms = x.registrants.filter(r => r.id).map(r => S.byId[r.id]).filter(Boolean); return `<div class="card"><div class="card-head"><div><div class="card-title">${esc(x.name)}</div><div class="card-sub">${tgl(x.date)}</div></div><span class="kpi-ico">${icon('calendar')}</span></div><div style="font-size:22px;font-weight:800" class="num has-pop" ${pop(x.name, `${x.rows} pendaftar`, 'Member yang sudah mendaftar.', ms)}>${x.rows} <small class="muted" style="font-size:13px">pendaftar</small></div><div class="kpi-desc">${ms.length} di antaranya member KULA</div></div>`; }).join('')}</div></section>` : ''}
   <section class="section">${sectionHead('Semua Event', 'Diurutkan dari yang terbaru.')}<div class="grid g3">${[...E].reverse().map(eventCard).join('')}</div></section>
   <section class="section">${sectionHead('Catatan', '')}${callout(esc(ev.event_note))}<div style="height:10px"></div>${callout(ev.interest_note_html, 'warn')}</section>`;
+  bindAdd();
   const t = T();
   const labels = E.map(e => tgl(e.date));
   const evKeys = {};
@@ -1108,10 +1123,17 @@ async function pageEvent(view, i) {
   ${e.feedback || e.responses?.length ? `<section class="section">${sectionHead('Feedback Peserta', `${e.responses?.length || e.feedback.n} responden · skala 1–5`)}<div class="grid g4" style="grid-template-columns:repeat(5,minmax(0,1fr))">${[['overall', 'Keseluruhan'], ['konten', 'Konten'], ['moderator', 'Moderator'], ['networking', 'Networking'], ['venue', 'Venue & logistik']].map(([k, l]) => { const vals = (e.responses || []).map(x => x[k]).filter(v => v != null); const v = vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : e.feedback?.[k]; return `<div class="card"><div class="kpi-desc">${l}</div><div class="kpi-value num" style="margin-top:6px">${v ?? '—'}<small>/ 5</small></div>${bar(v || 0, 5, 'var(--good)')}</div>`; }).join('')}</div>
     ${e.responses?.some(x => x.enjoy || x.improve) ? `<div class="grid g2" style="margin-top:16px"><div class="card"><div class="card-title">Yang paling disukai</div>${e.responses.filter(x => x.enjoy).slice(0, 8).map(x => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('heart')}</span><div class="grow"><div class="kpi-desc" style="color:var(--ink-2)">"${esc(x.enjoy.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div>
       <div class="card"><div class="card-title">Saran perbaikan</div>${e.responses.filter(x => x.improve).slice(0, 8).map(x => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('spark')}</span><div class="grow"><div class="kpi-desc" style="color:var(--ink-2)">"${esc(x.improve.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div></div>` : ''}</section>` : ''}
-  ${admin() ? `${e.contributors?.length ? `<section class="section">${sectionHead('Kontributor', 'Member yang menjadi MC, speaker, atau moderator di event ini.')}<div class="grid g3">${e.contributors.map(c => c.id ? memberCard({ ...(S.byId[c.id] || {}), id: c.id, name: c.name, segment: c.segment, role: c.role }) : '').join('')}</div></section>` : ''}
+  ${admin() ? `<section class="section">${sectionHead('Kontributor', `Member yang menjadi MC, speaker, moderator, atau peran lain di event ini. Kontributor yang dicatat di aplikasi mendapat +${CONTRIB_PTS} poin.`, `<button class="btn" id="rep-addc">${icon('plus')} Tambah kontributor</button>`)}
+    ${e.contributors?.length ? `<div class="kpi-desc" style="margin-bottom:8px">Dari PDF Monthly Meeting</div><div class="grid g3">${e.contributors.map(c => c.id ? memberCard({ ...(S.byId[c.id] || {}), id: c.id, name: c.name, segment: c.segment, role: c.role }) : '').join('')}</div>` : ''}
+    ${e.app_contributors?.length ? `<div class="kpi-desc" style="margin:14px 0 8px">Dicatat di aplikasi</div><div class="card">${e.app_contributors.map(c => contribRow({ ...c, member: S.byId[c.id] }, true)).join('')}</div>` : ''}
+    ${!e.contributors?.length && !e.app_contributors?.length ? empty('Belum ada kontributor tercatat', 'Klik <b>Tambah kontributor</b> untuk mencatat MC, speaker, atau moderator event ini.', 'mic') : ''}</section>
   <section class="section">${sectionHead('Daftar Peserta', R.length ? `${R.length} baris di sheet Master Event. Member tertaut ke profilnya lewat email, nomor WhatsApp, atau nama lengkap.` : '')}
     ${R.length ? `<div class="tabs" id="ev-tabs"><button class="tab on" data-k="hadir">Hadir<span class="count">${came.length}</span></button>${noCol ? '' : `<button class="tab" data-k="tidak">Tidak hadir<span class="count">${missed.length}</span></button>${unknown.length ? `<button class="tab" data-k="kosong">Status kosong<span class="count">${unknown.length}</span></button>` : ''}`}<button class="tab" data-k="semua">Semua pendaftar<span class="count">${R.length}</span></button></div><div id="ev-list" style="margin-top:12px"></div>`
       : empty('Daftar peserta tidak tersedia', 'Tab event ini tidak ada di sheet Master Event.', 'users')}</section>` : ''}`;
+  if (admin()) {
+    $('#rep-addc').onclick = () => openContributorModal({ eventKey: e.event_key, eventName: e.name, onDone: () => route() });
+    bindContribRemove(view, () => route());
+  }
   if (admin() && R.length) {
     const draw = k => {
       const l = k === 'hadir' ? came : k === 'tidak' ? missed : k === 'kosong' ? unknown : R;
@@ -1123,6 +1145,381 @@ async function pageEvent(view, i) {
     draw('hadir');
     $$('#ev-tabs .tab').forEach(b => b.onclick = () => { $$('#ev-tabs .tab').forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.k); });
   }
+}
+
+// =====================================================================
+// EVENT YANG DIKELOLA DI APLIKASI: checklist, pendaftar (approve/decline + background check), kontributor, analisis
+// =====================================================================
+async function post(path, body) {
+  const r = await api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  resetData();
+  return r;
+}
+
+// ---------- modal ----------
+const MODAL = (() => {
+  const bd = Object.assign(document.createElement('div'), { className: 'modal-bd' });
+  bd.innerHTML = '<div class="modal" role="dialog" aria-modal="true"></div>';
+  document.body.appendChild(bd);
+  bd.addEventListener('mousedown', e => { if (e.target === bd) closeModal(); });
+  return bd;
+})();
+function closeModal() { MODAL.classList.remove('open'); }
+function openModal(title, body, { submit = 'Simpan', onSubmit, wide = false, sub = '' } = {}) {
+  const m = $('.modal', MODAL);
+  m.classList.toggle('wide', wide);
+  m.innerHTML = `<div class="modal-head"><div><h2>${title}</h2>${sub ? `<p class="section-desc">${sub}</p>` : ''}</div><button class="icon-btn" type="button" data-close aria-label="Tutup">${icon('x')}</button></div>
+    <form class="modal-body" novalidate>${body}<div class="modal-err" hidden></div></form>
+    <div class="modal-foot"><button class="btn ghost" type="button" data-close>${onSubmit ? 'Batal' : 'Tutup'}</button>${onSubmit ? `<button class="btn" type="button" data-submit>${submit}</button>` : ''}</div>`;
+  MODAL.classList.add('open');
+  $$('[data-close]', m).forEach(b => b.onclick = closeModal);
+  const form = $('form', m);
+  if (onSubmit) {
+    const btn = $('[data-submit]', m), err = $('.modal-err', m);
+    const go = async () => {
+      err.hidden = true; btn.disabled = true;
+      try { if (await onSubmit(form, m) !== false) closeModal(); } catch (ex) { err.textContent = ex.message; err.hidden = false; } finally { btn.disabled = false; }
+    };
+    btn.onclick = go;
+    form.onsubmit = e => { e.preventDefault(); go(); };
+  }
+  setTimeout(() => $('input:not([type=checkbox]):not([type=hidden]),select,textarea', form)?.focus(), 40);
+  return m;
+}
+const formData = form => Object.fromEntries([...new FormData(form).entries()].filter(([k]) => !k.startsWith('_')));
+const STATUS_CLS = { Rencana: '', Persiapan: 'warn', Berjalan: 'tier', Selesai: 'good', Dibatalkan: 'bad' };
+const DECISION_CLS = { pending: 'warn', approved: 'good', declined: 'bad' };
+const statusChip = st => `<span class="chip ${STATUS_CLS[st] || ''}">${esc(st || 'Rencana')}</span>`;
+
+// ---------- event info form ----------
+function eventFormHtml(e, meta) {
+  const v = k => esc(e[k] ?? '');
+  const opt = (list, cur) => list.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  return `<div class="form-grid">
+    <label class="fld span2"><span>Nama event *</span><input class="input" name="name" value="${v('name')}" placeholder="mis. KULA HR Talks &amp; Connect" maxlength="200"></label>
+    <label class="fld"><span>Tanggal *</span><input class="input" type="date" name="date" value="${v('date')}"></label>
+    <label class="fld"><span>Jam</span><input class="input" name="time" value="${v('time')}" placeholder="mis. 14.00–17.00 WIB"></label>
+    <label class="fld"><span>Format</span><select class="select" name="format">${opt(meta.formats, e.format)}</select></label>
+    <label class="fld"><span>Segmen sasaran</span><select class="select" name="segment">${opt(['Semua segmen', ...SEGMENTS], e.segment)}</select></label>
+    <label class="fld span2"><span>Lokasi / link meeting</span><input class="input" name="location" value="${v('location')}" placeholder="Nama venue dan alamat, atau link Zoom / Google Meet"></label>
+    <label class="fld"><span>Kapasitas peserta</span><input class="input" type="number" min="0" name="capacity" value="${v('capacity')}" placeholder="mis. 40"></label>
+    <label class="fld"><span>PIC</span><input class="input" name="pic" value="${v('pic')}" placeholder="Penanggung jawab"></label>
+    <label class="fld span2"><span>Link form pendaftaran</span><input class="input" name="form_url" value="${v('form_url')}" placeholder="https://forms.gle/…"></label>
+    <label class="fld span2"><span>Deskripsi</span><textarea class="input" name="description" rows="3" placeholder="Tema, tujuan, dan siapa yang cocok ikut">${v('description')}</textarea></label>
+    ${e.event_id ? `<label class="fld"><span>Status event</span><select class="select" name="status">${opt(meta.statuses, e.status)}</select></label>` : ''}
+  </div>`;
+}
+function checklistBuilder(tpl, phases) {
+  return `<div class="ck-build">${phases.map(ph => `<div class="ck-phase" data-phase="${esc(ph)}"><div class="ck-phase-head">${esc(ph)}</div>
+    ${(tpl[ph] || []).map(l => `<label class="ck-item"><input type="checkbox" checked data-ck value="${esc(l)}"><span>${esc(l)}</span></label>`).join('')}
+    <div class="ck-add"><input class="input" placeholder="Tambah item ${esc(ph.toLowerCase())}…" data-ck-new><button type="button" class="btn ghost" data-ck-add>${icon('plus')}</button></div></div>`).join('')}</div>`;
+}
+function bindChecklistBuilder(root) {
+  $$('.ck-phase', root).forEach(p => {
+    const inp = $('[data-ck-new]', p);
+    const add = () => {
+      const v = inp.value.trim(); if (!v) return;
+      $('.ck-add', p).insertAdjacentHTML('beforebegin', `<label class="ck-item"><input type="checkbox" checked data-ck value="${esc(v)}"><span>${esc(v)}</span></label>`);
+      inp.value = ''; inp.focus();
+    };
+    $('[data-ck-add]', p).onclick = add;
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+  });
+}
+const collectChecklist = root => $$('.ck-phase', root).flatMap(p => $$('[data-ck]:checked', p).map(c => ({ phase: p.dataset.phase, label: c.value })));
+
+function openEventModal(meta, e = null) {
+  if (e) {
+    openModal('Ubah informasi event', eventFormHtml(e, meta), { onSubmit: async form => { await post(`/api/app-events/${e.event_id}`, formData(form)); toast('Informasi event tersimpan'); route(); } });
+    return;
+  }
+  const m = openModal('Tambah event', `<div class="form-sec">Informasi event</div>${eventFormHtml({ format: 'Offline', segment: 'Semua segmen' }, meta)}
+    <div class="form-sec">Checklist persiapan</div><p class="kpi-desc" style="margin:-4px 0 10px">Item standar sudah dicentang. Hilangkan centang yang tidak perlu, atau tambah item sendiri. Checklist masih bisa diubah setelah event dibuat.</p>
+    ${checklistBuilder(meta.template, meta.phases)}`, {
+    wide: true, submit: 'Buat event',
+    onSubmit: async (form, root) => {
+      const r = await post('/api/app-events', { ...formData(form), checklist: collectChecklist(root) });
+      toast('Event dibuat'); location.hash = `#/ev/${r.event_id}`;
+    },
+  });
+  bindChecklistBuilder(m);
+}
+
+// ---------- event card on the Events page ----------
+function appEventCard(e) {
+  const p = e.progress, col = p.pct === 100 ? 'var(--good)' : p.pct >= 50 ? 'var(--brand)' : 'var(--warn)';
+  const st = (l, v, c) => `<div class="ev-stat"><div class="kpi-desc">${l}</div><b class="num"${c ? ` style="color:${c}"` : ''}>${v}</b></div>`;
+  return `<a class="card click" href="#/ev/${e.event_id}"><div class="card-head"><div><div class="card-title">${esc(e.name)}</div><div class="card-sub">${tgl(e.date)}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div></div>${statusChip(e.status)}</div>
+    <div class="ev-stats">${st('Pendaftar', e.reg)}${st('Menunggu', e.pending, e.pending ? 'var(--warn)' : '')}${st('Disetujui', e.approved, 'var(--good)')}</div>
+    ${bar(p.pct, 100, col)}<div class="meter-row"><span>Checklist</span><span>${p.total ? `${p.done}/${p.total} · ${p.pct}%` : 'belum ada item'}</span></div></a>`;
+}
+
+// ---------- member picker (contributors, manual registrant) ----------
+function memberSearch(q, exclude = new Set()) {
+  const ql = q.trim().toLowerCase();
+  if (ql.length < 2 || !S.members) return [];
+  return S.members.filter(m => !exclude.has(m.id) && `${m.name} ${m.nick || ''} ${m.company || ''}`.toLowerCase().includes(ql)).sort(byScore).slice(0, 8);
+}
+function bindPicker(root, onPick, exclude = () => new Set()) {
+  const inp = $('[data-mp-q]', root), res = $('[data-mp-res]', root);
+  const draw = () => {
+    const l = memberSearch(inp.value, exclude());
+    res.innerHTML = inp.value.trim().length < 2 ? '' : l.length ? l.map(m => `<button type="button" class="mp-opt" data-mid="${m.id}">${avatar(m, 'sm')}<span class="grow"><b>${esc(m.name)}</b><span class="kpi-desc">${esc([m.role, m.company].filter(Boolean).join(' · ') || m.segment)}</span></span>${tierChip(m.tier)}</button>`).join('')
+      : '<div class="kpi-desc" style="padding:8px">Tidak ada member yang cocok.</div>';
+  };
+  inp.oninput = draw;
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('.mp-opt', res)?.click(); } };
+  res.onclick = e => { const b = e.target.closest('[data-mid]'); if (!b) return; onPick(S.byId[b.dataset.mid]); inp.value = ''; res.innerHTML = ''; inp.focus(); };
+}
+
+// ---------- contributors ----------
+function contribRow(c, removable) {
+  const m = c.member || { name: '(member tidak aktif)', segment: '' };
+  const name = admin() && m.id ? `<a class="link" href="#/member/${m.id}">${esc(m.name)}</a>` : esc(m.name);
+  return `<div class="mrow contrib-row" style="cursor:default">${avatar(m)}<div class="grow"><div class="mcard-name">${name}</div><div class="mcard-role">${esc([m.role, m.company].filter(Boolean).join(' · ') || m.segment || '')}</div></div>
+    <span class="chip tier">${esc(c.role)}</span><span class="chip good">+${c.points} poin</span>${removable ? `<button class="icon-btn sm" type="button" data-rm-c="${c.contrib_id}" data-tip="Hapus kontributor" aria-label="Hapus kontributor">${icon('x')}</button>` : ''}</div>`;
+}
+function bindContribRemove(root, done) {
+  $$('[data-rm-c]', root).forEach(b => b.onclick = async () => {
+    if (!confirm('Hapus kontributor ini? Poin kontributornya (+20) ikut dicabut.')) return;
+    try { await post('/api/contributors', { remove: b.dataset.rmC }); toast('Kontributor dihapus'); done(); } catch (ex) { toast(ex.message); }
+  });
+}
+async function openContributorModal({ eventKey, eventName, memberId, onDone }) {
+  await members();
+  const opts = await api('/api/event-options');
+  const sel = memberId ? [{ m: S.byId[memberId], role: opts.roles[0] }] : [];
+  const roleList = `<datalist id="roles-dl">${opts.roles.map(r => `<option value="${esc(r)}">`).join('')}</datalist>`;
+  const body = `${roleList}
+    ${eventKey ? `<div class="fld"><span>Event</span><div class="fixed-val">${esc(eventName)}</div></div>`
+      : `<label class="fld"><span>Event *</span><select class="select" name="event_key">${opts.events.map(e => `<option value="${esc(e.key)}">${tgl(e.date)} · ${esc(e.name)}${e.kind === 'Event aplikasi' ? '' : ' (laporan)'}</option>`).join('')}</select></label>`}
+    ${memberId ? '' : `<div class="fld" style="margin-top:12px"><span>Cari member</span><input class="input" data-mp-q placeholder="Ketik nama atau perusahaan (min. 2 huruf)…" autocomplete="off"><div class="mp-res" data-mp-res></div></div>`}
+    <div class="fld" style="margin-top:12px"><span>Kontributor terpilih &amp; perannya</span><div id="cm-sel"></div></div>
+    <div style="margin-top:14px">${callout(`Setiap peran langsung menambah <strong>+${opts.contrib_points} poin</strong> ke skor member (setara hadir 1 event). Peran bisa dipilih dari daftar atau diketik sendiri.`, 'good', 'mic')}</div>`;
+  const m = openModal('Tambah kontributor', body, {
+    submit: 'Simpan kontributor',
+    onSubmit: async form => {
+      const key = eventKey || form.elements.event_key.value;
+      $$('#cm-sel [data-i]', form).forEach(r => { sel[+r.dataset.i].role = $('input', r).value.trim(); });
+      if (!sel.length) throw new Error('Pilih minimal satu member.');
+      if (sel.some(x => !x.role)) throw new Error('Isi peran untuk setiap orang.');
+      const r = await post('/api/contributors', { event_key: key, people: sel.map(x => ({ member_id: x.m.id, role: x.role })) });
+      toast(r.added ? `${r.added} kontributor dicatat · +${r.points_each} poin masing-masing` : 'Sudah tercatat sebelumnya, tidak ada yang ditambahkan');
+      onDone?.();
+    },
+  });
+  const draw = () => {
+    $('#cm-sel', m).innerHTML = sel.length ? sel.map((x, i) => `<div class="cm-row" data-i="${i}">${avatar(x.m, 'sm')}<div class="grow"><b>${esc(x.m.name)}</b><div class="kpi-desc">${esc([x.m.role, x.m.company].filter(Boolean).join(' · '))}</div></div>
+      <input class="input cm-role" list="roles-dl" value="${esc(x.role)}" placeholder="Peran" aria-label="Peran">${memberId ? '' : `<button type="button" class="icon-btn sm" data-rm="${i}" aria-label="Hapus">${icon('x')}</button>`}</div>`).join('')
+      : '<div class="kpi-desc">Belum ada yang dipilih. Cari nama di atas lalu klik untuk menambahkan; bisa lebih dari satu orang.</div>';
+    $$('[data-rm]', m).forEach(b => b.onclick = () => { sync(); sel.splice(+b.dataset.rm, 1); draw(); });
+  };
+  const sync = () => $$('#cm-sel [data-i]', m).forEach(r => { sel[+r.dataset.i].role = $('input', r).value; });
+  if (!memberId) bindPicker(m, mm => { sync(); sel.push({ m: mm, role: opts.roles[0] }); draw(); }, () => new Set(sel.map(x => x.m.id)));
+  draw();
+}
+
+// ---------- registrants ----------
+const AEV = { tab: 'pending', q: '' };
+const FLAG_ICON = { bad: 'alert', warn: 'alert', info: 'info', good: 'check' };
+function flagList(flags) {
+  return flags.map(f => `<div class="flag ${f.kind}">${icon(FLAG_ICON[f.kind] || 'info')}<span>${esc(f.text)}</span></div>`).join('');
+}
+function regOrigin(r) {
+  const m = r.bg.member;
+  return m ? `<span class="chip good">Member KULA</span> ${segChip(m.segment)}` : '<span class="chip">Non-member / tidak tertaut</span>';
+}
+function regFlagsChip(r) {
+  const f = r.bg.flags, bad = f.filter(x => x.kind === 'bad').length, warn = f.filter(x => x.kind === 'warn').length;
+  return bad ? `<span class="chip bad">${icon('alert')} ${bad + warn} perlu dicek</span>` : warn ? `<span class="chip warn">${icon('alert')} ${warn} perlu dicek</span>` : '<span class="chip good">Aman</span>';
+}
+function decisionButtons(r) {
+  return `<div class="dec-btns">${r.decision !== 'approved' ? `<button class="btn sm good" type="button" data-dec="approved" data-rid="${r.reg_id}">Setujui</button>` : ''}${r.decision !== 'declined' ? `<button class="btn sm bad" type="button" data-dec="declined" data-rid="${r.reg_id}">Tolak</button>` : ''}${r.decision !== 'pending' ? `<button class="btn sm ghost" type="button" data-dec="pending" data-rid="${r.reg_id}">Batalkan</button>` : ''}</div>`;
+}
+function openBackground(r, d, reload) {
+  const m = r.bg.member, W = d.can_write;
+  const kv = rows => `<dl class="kv">${rows.filter(x => x[1] != null && x[1] !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const ans = Object.entries(r.answers || {});
+  const dr = $('#drawer');
+  dr.innerHTML = `<div class="drawer-head"><div class="row"><div style="flex:1;min-width:0"><div class="eyebrow">Background check pendaftar</div><h2 style="font-size:18px">${esc(r.name || m?.name || '—')}</h2>
+      <div class="kpi-desc">${esc([r.job_role || m?.role, r.company || m?.company].filter(Boolean).join(' · ') || '—')}</div>
+      <div class="chips" style="margin-top:8px">${regOrigin(r)}${m ? tierChip(m.tier) : ''}<span class="chip ${DECISION_CLS[r.decision]}">${esc(d.decisions[r.decision])}</span></div></div>
+    <button class="icon-btn" id="drawer-close" aria-label="Tutup">${icon('x')}</button></div></div>
+    <div class="drawer-body bg-body">
+      ${r.bg.flags.length ? `<div class="bg-sec">Catatan pengecekan</div>${flagList(r.bg.flags)}` : ''}
+      <div class="bg-sec">Data dari form pendaftaran</div>
+      ${kv([['Email', esc(r.email)], ['WhatsApp', esc(r.phone)], ['Perusahaan', esc(r.company)], ['Jabatan', esc(r.job_role)], ['Tahu event dari', esc(r.heard_from)], ['Waktu daftar', esc(r.submitted_at)], ['Sumber data', esc(r.source)], ['Cara dicocokkan', esc(r.match_method || '—')]])}
+      ${ans.length ? `<div class="bg-sec">Jawaban lain di form</div>${kv(ans.map(([k, v]) => [k, esc(v)]))}` : ''}
+      ${m ? `<div class="bg-sec">Profil member KULA</div>
+      ${kv([['Segmen', esc(m.segment)], ['Tier & poin', `${esc(m.tier)} · ${fmt(m.score)} poin`], ['Event dihadiri', `${m.events} event${m.missed ? ` · ${m.missed}× daftar tidak hadir` : ''}`], ['Pesan WhatsApp', `${fmt(m.wa)}${m.wa_last ? ` · terakhir ${tgl(m.wa_last)}` : ''}`],
+        ['Status grup WA', esc(m.wa_status || '—')], ['Bergabung', m.join ? tgl(m.join) : '—'], ['Churn', m.churn ? `<span class="chip bad">${tgl(m.churn)}</span>` : 'Tidak'], ['Kontributor', m.contributor ? 'Pernah' : 'Belum'],
+        ['Jenjang karier', esc(m.stage)], ['Pengalaman', esc(lid(m.exp))], ['Industri', esc(m.industry)], ['Domisili', esc([m.city, m.province].filter(Boolean).join(', '))], ['Pengguna Mekari', esc(m.mekari)], ['Enterprise', esc(m.enterprise)],
+        ['Ingin berkontribusi', esc((m.interests || []).map(lid).join(', '))]])}
+      ${r.bg.history.length ? `<div class="bg-sec">Riwayat di KULA</div>${r.bg.history.map(h => `<div class="mrow" style="cursor:default"><span class="kpi-ico">${icon(h.what.startsWith('Hadir') ? 'check' : h.what.startsWith('Kontributor') ? 'mic' : 'x')}</span><div class="grow"><div style="font-weight:700">${esc(h.name)}</div><div class="kpi-desc">${tgl(h.date)} · ${esc(h.what)}</div></div></div>`).join('')}` : ''}
+      ${r.bg.other_app_events?.length ? `<div class="bg-sec">Event lain di aplikasi</div>${r.bg.other_app_events.map(p => `<div class="kpi-desc">${tgl(p.date)} · ${esc(p.name)} · <b>${esc(d.decisions[p.decision])}</b></div>`).join('')}` : ''}` : ''}
+      ${r.decision_note ? `<div class="bg-sec">Catatan keputusan</div><div class="kpi-desc">"${esc(r.decision_note)}" — ${esc(r.decided_by || '')}</div>` : ''}
+    </div>
+    <div class="drawer-nav bg-foot">${decisionButtons(r)}${admin() && m ? `<a class="link" href="#/member/${m.id}">Profil lengkap ${icon('right')}</a>` : ''}${W ? `<button class="btn sm ghost" type="button" id="bg-del">Hapus</button>` : ''}</div>`;
+  $('#drawer-close').onclick = closeDrawer;
+  bindDecisions(dr, d, () => { closeDrawer(); reload(); });
+  const del = $('#bg-del');
+  if (del) del.onclick = async () => { if (!confirm('Hapus pendaftar ini dari event?')) return; await post(`/api/registrations/${r.reg_id}`, { delete: true }); closeDrawer(); toast('Pendaftar dihapus'); reload(); };
+  dr.classList.add('open'); dr.setAttribute('aria-hidden', 'false'); $('#drawer-backdrop').classList.add('open');
+}
+function bindDecisions(root, d, reload) {
+  $$('[data-dec]', root).forEach(b => b.onclick = async ev => {
+    ev.stopPropagation();
+    const rid = b.dataset.rid, dec = b.dataset.dec;
+    const save = async note => { await post(`/api/registrations/${rid}`, { decision: dec, note: note || '' }); toast(dec === 'approved' ? 'Pendaftar disetujui' : dec === 'declined' ? 'Pendaftar ditolak' : 'Keputusan dibatalkan'); reload(); };
+    if (dec === 'declined') {
+      openModal('Tolak pendaftar', '<label class="fld"><span>Alasan (opsional, hanya terlihat oleh tim)</span><textarea class="input" name="note" rows="3" placeholder="mis. bukan target segmen, kuota penuh"></textarea></label>',
+        { submit: 'Tolak', onSubmit: async form => save(form.elements.note.value) });
+    } else {
+      try { await save(); } catch (ex) { toast(ex.message); }
+    }
+  });
+  $$('[data-att]', root).forEach(s => {
+    s.onclick = e => e.stopPropagation();
+    s.onchange = async () => {
+      try { await post(`/api/registrations/${s.dataset.att}`, { attended: s.value === '' ? null : s.value === '1' }); toast(s.value === '1' ? `Tercatat hadir · +20 poin` : 'Kehadiran disimpan'); reload(); } catch (ex) { toast(ex.message); }
+    };
+  });
+}
+function openImportModal(e, reload) {
+  openModal('Import pendaftar dari Google Form', `
+    ${callout('Di Google Form: buka tab <b>Responses</b> → ikon Google Sheets → di Sheets pilih <b>File › Download › CSV</b>. Kolom nama, email, nomor WhatsApp, perusahaan, jabatan, dan "tahu event dari mana" dikenali otomatis. Kolom lain ikut disimpan dan masuk ke analisis. Pendaftar yang sudah ada (email / nomor sama) dilewati, jadi file yang sama aman di-import ulang.')}
+    <label class="fld" style="margin-top:14px"><span>File CSV</span><input class="input" type="file" name="_file" accept=".csv,text/csv"></label>`, {
+    submit: 'Import',
+    onSubmit: async form => {
+      const f = form.elements._file.files[0];
+      if (!f) throw new Error('Pilih file CSV dulu.');
+      const r = await api(`/api/app-events/${e.event_id}/registrants`, { method: 'POST', headers: { 'Content-Type': 'text/csv', 'x-filename': encodeURIComponent(f.name) }, body: await f.text() });
+      resetData();
+      toast(`${r.added} pendaftar ditambahkan${r.duplicates ? ` · ${r.duplicates} duplikat dilewati` : ''}`);
+      reload();
+    },
+  });
+}
+function openManualModal(e, reload) {
+  let picked = null;
+  const m = openModal('Tambah pendaftar', `
+    <div class="fld"><span>Member KULA? Cari dulu (opsional)</span><input class="input" data-mp-q placeholder="Ketik nama member…" autocomplete="off"><div class="mp-res" data-mp-res></div><div id="mm-picked"></div></div>
+    <div class="form-grid" style="margin-top:12px">
+      <label class="fld span2"><span>Nama *</span><input class="input" name="name"></label>
+      <label class="fld"><span>Email</span><input class="input" name="email" type="email"></label>
+      <label class="fld"><span>Nomor WhatsApp</span><input class="input" name="phone"></label>
+      <label class="fld"><span>Perusahaan</span><input class="input" name="company"></label>
+      <label class="fld"><span>Jabatan</span><input class="input" name="job_role"></label>
+      <label class="fld span2"><span>Tahu event dari</span><input class="input" name="heard_from" placeholder="mis. Grup WhatsApp KULA, Instagram, teman"></label>
+    </div>`, {
+    onSubmit: async form => { await post(`/api/app-events/${e.event_id}/registrants`, { ...formData(form), member_id: picked?.id || '' }); toast('Pendaftar ditambahkan'); reload(); },
+  });
+  if (admin()) members().then(() => bindPicker(m, mm => {
+    picked = mm;
+    const f = $('form', m).elements;
+    f.name.value = mm.name; f.company.value = mm.company || ''; f.job_role.value = mm.role || '';
+    $('#mm-picked', m).innerHTML = `<div class="cm-row">${avatar(mm, 'sm')}<div class="grow"><b>${esc(mm.name)}</b><div class="kpi-desc">Email &amp; nomor diambil dari data registrasi member</div></div></div>`;
+  }));
+}
+
+// ---------- analysis ----------
+function countBars(items) {
+  const max = Math.max(...items.map(x => x.n), 1), tot = items.reduce((a, x) => a + x.n, 0);
+  return items.map(x => `<div class="cbar"><div class="meter-row"><span class="cbar-l">${esc(x.label)}</span><span>${x.n} <span class="muted">(${pct(x.n, tot, 0)})</span></span></div>${bar(x.n, max, 'var(--brand)', true)}</div>`).join('');
+}
+function analysisHtml(a) {
+  if (!a.n) return empty('Belum ada data untuk dianalisis', 'Analisis muncul otomatis setelah pendaftar di-import dari Google Form atau ditambahkan manual.', 'pie');
+  return `<div class="card"><div class="card-title" style="margin-bottom:8px">Ringkasan</div><ul class="facts">${a.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>
+    <div class="grid g3" style="margin-top:16px">${a.breakdowns.map(b => `<div class="card"><div class="card-title" style="margin-bottom:6px">${esc(b.title)}</div>${countBars(b.items)}</div>`).join('')}</div>
+    ${a.questions.length ? `<h3 class="sub-title">Jawaban pertanyaan di form</h3><div class="grid g2">${a.questions.map(q => `<div class="card"><div class="card-title">${esc(q.q)}</div><div class="card-sub" style="margin-bottom:8px">${q.answered} menjawab${q.multi ? ' · bisa pilih lebih dari satu' : ''}</div>
+      ${q.kind === 'choice' ? countBars(q.items) : q.samples.map(t => `<div class="quote">"${esc(t.slice(0, 260))}"</div>`).join('')}</div>`).join('')}</div>` : ''}`;
+}
+
+// ---------- page ----------
+async function pageAppEvent(view, id) {
+  if (admin()) await members();
+  const load = async () => {
+    const d = await api(`/api/app-events/${id}`);
+    const y = scrollY;
+    render(d);
+    scrollTo({ top: y });
+  };
+  const render = d => {
+    const e = d.event, W = d.can_write, R = d.registrants, p = e.progress;
+    setCrumbs([['Event', '#/events'], [e.name, '']]);
+    const counts = { pending: R.filter(r => r.decision === 'pending').length, approved: R.filter(r => r.decision === 'approved').length, declined: R.filter(r => r.decision === 'declined').length, all: R.length };
+    const ck = d.checklist;
+    const loc = e.location && /^https?:\/\//.test(e.location) ? `<a class="link" href="${esc(e.location)}" target="_blank" rel="noopener">Buka link</a>` : esc(e.location || '—');
+    view.innerHTML = `
+    <a class="link" href="#/events">${icon('back')} Semua event</a>
+    <div class="page-head" style="margin-top:12px"><div><div class="eyebrow">${tgl(e.date)}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div><h1>${esc(e.name)}</h1>
+      <div class="chips" style="margin-top:10px">${statusChip(e.status)}${e.segment ? `<span class="chip">${esc(e.segment)}</span>` : ''}${e.pic ? `<span class="chip">PIC: ${esc(e.pic)}</span>` : ''}</div>
+      ${e.description ? `<p class="lead" style="margin-top:10px">${esc(e.description)}</p>` : ''}</div>
+      ${W ? `<div class="head-actions"><button class="btn ghost" id="ae-edit">Ubah info</button><button class="btn ghost" id="ae-del">Hapus event</button></div>` : ''}</div>
+    <div class="grid g4">
+      ${kpi({ label: 'Pendaftar', value: e.reg, ico: 'users', desc: `${e.members} member KULA · ${e.reg - e.members} non-member${e.capacity ? ` · kapasitas ${e.capacity}` : ''}` })}
+      ${kpi({ label: 'Menunggu review', value: e.pending, ico: 'info', color: 'var(--warn)', desc: e.pending ? 'Perlu di-approve atau di-decline' : 'Semua pendaftar sudah direview' })}
+      ${kpi({ label: 'Disetujui', value: e.approved, ico: 'check', color: 'var(--good)', desc: `${e.declined} ditolak` })}
+      ${kpi({ label: 'Hadir', value: e.attended, ico: 'calendar', color: 'var(--brand)', desc: e.approved ? `${pct(e.attended, e.approved, 0)} dari yang disetujui · +20 poin per member hadir` : 'Diisi setelah event berlangsung' })}
+    </div>
+    <div class="grid g-side" style="margin-top:16px">
+      <div class="card"><div class="card-head"><div><div class="card-title">Checklist event</div><div class="card-sub">${p.total ? `${p.done} dari ${p.total} item selesai` : 'Belum ada item'}</div></div><span class="ck-pct num">${p.pct}%</span></div>
+        ${bar(p.pct, 100, p.pct === 100 ? 'var(--good)' : 'var(--brand)')}
+        ${d.phases.map(ph => { const l = ck.filter(x => x.phase === ph); if (!l.length && !W) return ''; const dn = l.filter(x => x.done).length;
+          return `<div class="ck-group"><div class="ck-phase-head">${esc(ph)}<span class="kpi-desc">${dn}/${l.length}</span></div>
+          ${l.map(x => `<div class="ck-row ${x.done ? 'done' : ''}"><label class="ck-item"><input type="checkbox" data-ck-id="${x.item_id}" ${x.done ? 'checked' : ''} ${W ? '' : 'disabled'}><span>${esc(x.label)}</span></label>${x.done && x.done_by ? `<span class="kpi-desc ck-by">${esc(x.done_by)} · ${tgl(x.done_at)}</span>` : ''}${W ? `<button class="icon-btn sm" type="button" data-ck-del="${x.item_id}" aria-label="Hapus item" data-tip="Hapus item">${icon('x')}</button>` : ''}</div>`).join('')}
+          ${W ? `<div class="ck-add"><input class="input" placeholder="Tambah item ${esc(ph.toLowerCase())}…" data-ck-new="${esc(ph)}"><button class="btn ghost" type="button" data-ck-addp="${esc(ph)}" aria-label="Tambah item">${icon('plus')}</button></div>` : ''}</div>`; }).join('')}</div>
+      <div style="display:grid;gap:16px;align-content:start">
+        <div class="card"><div class="card-head"><div><div class="card-title">Kontributor</div><div class="card-sub">MC, speaker, moderator, dan peran lain · +${d.contrib_points} poin per peran</div></div>${W ? `<button class="btn" type="button" id="ae-addc">${icon('plus')} Tambah</button>` : ''}</div>
+          ${d.contributors.length ? d.contributors.map(c => contribRow(c, W)).join('') : '<div class="kpi-desc">Belum ada kontributor tercatat.</div>'}</div>
+        <div class="card"><div class="card-title" style="margin-bottom:10px">Informasi event</div><dl class="kv">
+          <dt>Tanggal</dt><dd>${tgl(e.date)}${e.time ? `, ${esc(e.time)}` : ''}</dd><dt>Format</dt><dd>${esc(e.format || '—')}</dd><dt>Lokasi / link</dt><dd>${loc}</dd>
+          <dt>Segmen sasaran</dt><dd>${esc(e.segment || '—')}</dd><dt>Kapasitas</dt><dd>${e.capacity ? `${e.capacity} orang` : '—'}</dd><dt>PIC</dt><dd>${esc(e.pic || '—')}</dd>
+          <dt>Form pendaftaran</dt><dd>${e.form_url ? `<a class="link" href="${esc(e.form_url)}" target="_blank" rel="noopener">Buka form</a>` : '—'}</dd><dt>Dibuat oleh</dt><dd>${esc(e.created_by || '—')} · ${tgl(e.created_at)}</dd></dl></div>
+      </div>
+    </div>
+    <section class="section">${sectionHead('Pendaftar', 'Setiap pendaftar perlu di-approve atau di-decline. Klik baris untuk melihat background check: data form, profil, dan riwayatnya di KULA.', W ? `<div class="head-actions"><button class="btn ghost" type="button" id="ae-manual">${icon('plus')} Tambah manual</button><button class="btn" type="button" id="ae-import">${icon('upload')} Import CSV</button></div>` : '')}
+      ${R.length ? `<div class="toolbar"><div class="tabs" id="ae-tabs">${[['pending', 'Menunggu'], ['approved', 'Disetujui'], ['declined', 'Ditolak'], ['all', 'Semua']].map(([k, l]) => `<button class="tab ${AEV.tab === k ? 'on' : ''}" data-k="${k}">${l}<span class="count">${counts[k]}</span></button>`).join('')}</div>
+        <input class="input search" id="ae-q" placeholder="Cari nama, perusahaan, atau email…" value="${esc(AEV.q)}"></div><div id="ae-list"></div>`
+        : empty('Belum ada pendaftar', W ? 'Import file CSV hasil Google Form, atau tambah pendaftar satu per satu.' : 'Tim Communiverse belum memasukkan data pendaftar.', 'users')}</section>
+    <section class="section">${sectionHead('Analisis Singkat Pendaftaran', 'Dihitung otomatis dari isian form pendaftaran dan data member KULA.')}${analysisHtml(d.analysis)}</section>`;
+    const drawList = () => {
+      const q = AEV.q.trim().toLowerCase();
+      const l = R.filter(r => (AEV.tab === 'all' || r.decision === AEV.tab) && (!q || `${r.name} ${r.company} ${r.email} ${r.bg.member?.company || ''}`.toLowerCase().includes(q)));
+      $('#ae-list').innerHTML = l.length ? table([{ t: 'Pendaftar' }, { t: 'Asal' }, { t: 'Tahu dari / sumber' }, { t: 'Tier & poin' }, { t: 'Cek' }, { t: 'Status' }, { t: 'Kehadiran' }],
+        l.map(r => { const m = r.bg.member; return [
+          `<b>${esc(r.name || m?.name || '—')}</b><div class="kpi-desc">${esc([r.job_role || m?.role, r.company || m?.company].filter(Boolean).join(' · ') || '—')}</div>`,
+          regOrigin(r), `${esc(r.heard_from || '—')}<div class="kpi-desc">${esc(r.source)}</div>`, m ? `${tierChip(m.tier)} <span class="num">${fmt(m.score)}</span>` : '—', regFlagsChip(r),
+          `<span class="chip ${DECISION_CLS[r.decision]}">${esc(d.decisions[r.decision])}</span>${decisionButtons(r)}`,
+          r.decision !== 'approved' ? '<span class="muted">—</span>' : W ? `<select class="select sm" data-att="${r.reg_id}"><option value="" ${r.attended == null ? 'selected' : ''}>Belum diisi</option><option value="1" ${r.attended === true ? 'selected' : ''}>Hadir</option><option value="0" ${r.attended === false ? 'selected' : ''}>Tidak hadir</option></select>` : esc(r.attended == null ? 'Belum diisi' : r.attended ? 'Hadir' : 'Tidak hadir')]; }))
+        : `<div class="kpi-desc" style="padding:12px 0">Tidak ada pendaftar di tab ini.</div>`;
+      $$('#ae-list tbody tr').forEach((tr, i) => { tr.classList.add('rowlink'); tr.onclick = ev => { if (ev.target.closest('button,select,a')) return; openBackground(l[i], d, load); }; });
+      bindDecisions($('#ae-list'), d, load);
+    };
+    if (R.length) {
+      drawList();
+      $$('#ae-tabs .tab').forEach(b => b.onclick = () => { AEV.tab = b.dataset.k; $$('#ae-tabs .tab').forEach(x => x.classList.toggle('on', x === b)); drawList(); });
+      $('#ae-q').oninput = ev => { AEV.q = ev.target.value; drawList(); };
+    }
+    if (!W) return;
+    $('#ae-edit').onclick = () => openEventModal(d, e);
+    $('#ae-del').onclick = async () => {
+      if (!confirm(`Hapus event "${e.name}"? Checklist, pendaftar, dan kontributornya ikut terhapus (poin kontributor dicabut).`)) return;
+      await post(`/api/app-events/${e.event_id}`, { delete: true }); toast('Event dihapus'); location.hash = '#/events';
+    };
+    $('#ae-addc').onclick = () => openContributorModal({ eventKey: `app:${e.event_id}`, eventName: e.name, onDone: load });
+    $('#ae-import').onclick = () => openImportModal(e, load);
+    $('#ae-manual').onclick = () => openManualModal(e, load);
+    bindContribRemove(view, load);
+    $$('[data-ck-id]', view).forEach(c => c.onchange = async () => { try { await post(`/api/app-events/${e.event_id}/checklist`, { op: 'toggle', item_id: c.dataset.ckId, done: c.checked }); load(); } catch (ex) { toast(ex.message); } });
+    $$('[data-ck-del]', view).forEach(b => b.onclick = async () => { await post(`/api/app-events/${e.event_id}/checklist`, { op: 'delete', item_id: b.dataset.ckDel }); load(); });
+    $$('[data-ck-new]', view).forEach(inp => {
+      const add = async () => { const v = inp.value.trim(); if (!v) return; await post(`/api/app-events/${e.event_id}/checklist`, { op: 'add', phase: inp.dataset.ckNew, label: v }); await load(); $(`[data-ck-new="${CSS.escape(inp.dataset.ckNew)}"]`)?.focus(); };
+      inp.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } };
+      $(`[data-ck-addp="${CSS.escape(inp.dataset.ckNew)}"]`, view).onclick = add;
+    });
+  };
+  render(await api(`/api/app-events/${id}`));
 }
 
 // =====================================================================
@@ -1252,11 +1649,11 @@ async function pageMethod(view) {
     <div class="card" style="margin-top:16px"><div class="card-head"><div><div class="card-title">Bagaimana ${r.chs.value} terbentuk</div><div class="card-sub">Sumbangan setiap dimensi terhadap skor akhir</div></div><div class="hero-score" style="font-size:40px">${r.chs.value}</div></div><div id="c-chs" style="height:110px"></div>
       <div class="legend">${dims.map(d => `<span><i style="background:${d.color}"></i>${d.key} ${esc(DIM_TEXT[d.key]?.[0] || '')}: ${(d.value * d.weight).toFixed(2)}</span>`).join('')}</div></div>
   </section>
-  <section class="section">${sectionHead('2. Sistem Poin &amp; Tier', 'Aturan yang disepakati tim Communiverse untuk mengukur komitmen member.')}
+  <section class="section">${sectionHead('2. Sistem Poin &amp; Tier', 'Skor = (20 × event yang dihadiri) + (20 × peran kontributor) + (1 × pesan WA). Dihitung kumulatif sejak awal, bukan per bulan.')}
     <div class="grid g3">
       <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">1 poin per pesan</h3><p class="kpi-desc">Setiap pesan member di grup WhatsApp KULA yang terbaca dari export chat bulanan.</p></div>
       <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">20 poin per event</h3><p class="kpi-desc">Hanya untuk event yang benar-benar dihadiri (kolom Attend), bukan sekadar mendaftar.</p></div>
-      <div class="card"><span class="kpi-ico">${icon('mic')}</span><h3 style="margin-top:12px">Bonus kontributor (rencana)</h3><p class="kpi-desc">Tambahan poin untuk MC, speaker, atau moderator. Belum dipakai dalam perhitungan.</p></div>
+      <div class="card"><span class="kpi-ico">${icon('mic')}</span><h3 style="margin-top:12px">20 poin per peran kontributor</h3><p class="kpi-desc">MC, speaker, moderator, host, panelis, dan peran lain yang dicatat di aplikasi (halaman event atau profil member). Setara hadir 1 event; jika juga hadir, keduanya dihitung.</p></div>
     </div>
     <div style="margin-top:16px">${table([{ t: 'Tier' }, { t: 'Rentang poin' }, { t: 'Arti' }], [
       [tierChip('Champion'), '250+', 'Penggerak komunitas, sangat aktif di event dan diskusi.'],
@@ -1316,7 +1713,7 @@ function overviewInfo(r, o, K, ma, regNow, churnNow, tiersTotal, engagedPlus, ms
       'Member hadir event': `Member berbeda yang hadir di event bulan ini: ${b(ma['Member hadir event']?.value)}. ${esc((ma['Member hadir event']?.detail || []).join(' · '))}.<br><br>${curEv.length} event bulan ini, ${reg} pendaftar, ${att} hadir (${pct(att, reg, 0)}).`,
     },
     dim: Object.fromEntries(terms.map(d => [d.key, `${esc(DIM_TEXT[d.key][1])}<br><br>Nilai ${b(`${d.value}%`)} × bobot ${d.weight} = ${b(`${d.t.toFixed(2)} poin`)} dari total skor ${c.value}. ${esc(d.detail.join(' '))}.<br><br>Setiap kenaikan 1 poin persen di dimensi ini menambah skor ${d.weight.toFixed(2)} poin.`])),
-    tiers: `Tier dihitung dari poin: 1 poin per pesan WA, 20 poin per event yang dihadiri. Dari ${b(tiersTotal)} member aktif, ${b(`${engagedPlus} (${pct(engagedPlus, tiersTotal)})`)} sudah Engaged ke atas, sementara ${b(`${tierNow(passive)} (${pct(tierNow(passive), tiersTotal)})`)} masih Passive.<br><br>Arahkan kursor ke batang untuk melihat siapa orangnya.`,
+    tiers: `Tier dihitung dari poin: 1 poin per pesan WA, 20 poin per event yang dihadiri, 20 poin per peran kontributor. Dari ${b(tiersTotal)} member aktif, ${b(`${engagedPlus} (${pct(engagedPlus, tiersTotal)})`)} sudah Engaged ke atas, sementara ${b(`${tierNow(passive)} (${pct(tierNow(passive), tiersTotal)})`)} masih Passive.<br><br>Arahkan kursor ke batang untuk melihat siapa orangnya.`,
     shift: `Perubahan jumlah member per tier dibanding ${esc(r.prev_label)}. ${biggest ? `Kenaikan terbesar di tier ${b(biggest.name)} (${biggest.d >= 0 ? '+' : ''}${biggest.d}, dari ${biggest.prev} ke ${biggest.now}).` : ''} Passive ${shifts.find(x => x.name === 'Passive').d >= 0 ? 'bertambah' : 'berkurang'} ${b(Math.abs(shifts.find(x => x.name === 'Passive').d))} — sebagian besar dari member baru yang belum aktif.`,
     growth: admin()
       ? `Pendaftar yang lolos seleksi per bulan, dari database registrasi. Bulan tertinggi: ${b(monthLabel(peak[0]))} dengan ${b(peak[1])} registrasi. Bulan terakhir (${monthLabel(lastM[0])}): ${b(lastM[1])}${prevM ? `, ${lastM[1] >= prevM[1] ? 'naik' : 'turun'} dari ${prevM[1]} bulan sebelumnya` : ''}.`
