@@ -5,16 +5,20 @@
 (() => {
   'use strict';
   const KEY = 'cv-demo-events-v1', PTS = 20;
-  const ROLES = ['MC', 'Speaker', 'Moderator', 'Host', 'Panelis', 'Narasumber', 'Fasilitator', 'Volunteer / Panitia'];
+  const ROLES = ['MC', 'Moderator', 'Speaker', 'Narasumber', 'Panelis', 'Host', 'Fasilitator', 'Volunteer / Panitia'];
   const FORMATS = ['Offline', 'Online', 'Hybrid'], STATUSES = ['Rencana', 'Persiapan', 'Berjalan', 'Selesai', 'Dibatalkan'];
   const PHASES = ['Pra-event', 'Hari H', 'Pasca-event'];
   const DECISIONS = { pending: 'Menunggu review', approved: 'Disetujui', declined: 'Ditolak' };
   const TEMPLATE = {
     'Pra-event': ['Tentukan tema, tujuan, dan target peserta', 'Konfirmasi speaker / narasumber', 'Tentukan MC dan moderator', 'Booking venue atau siapkan link meeting',
-      'Buat form pendaftaran', 'Desain dan sebar poster', 'Umumkan di grup WhatsApp KULA', 'Review dan approve pendaftar', 'Kirim reminder H-1 ke peserta'],
+      'Desain dan sebar poster', 'Bagikan link form pendaftaran ke audiens', 'Umumkan di grup WhatsApp KULA', 'Review dan approve pendaftar', 'Kirim reminder H-1 ke peserta'],
     'Hari H': ['Cek venue, peralatan, dan link', 'Absensi peserta', 'Dokumentasi foto / video'],
     'Pasca-event': ['Kirim form feedback', 'Update kehadiran di aplikasi', 'Catat kontributor di aplikasi', 'Bagikan materi dan dokumentasi', 'Rekap dan laporan event'],
   };
+  const DETAIL_STEPS = [['date', 'Tetapkan tanggal event'], ['time', 'Tetapkan jam'], ['location', 'Tetapkan lokasi / link meeting'], ['pic', 'Tentukan PIC event'], ['form', 'Buat form pendaftaran']];
+  const HEARD = ['Grup WhatsApp KULA', 'Instagram', 'LinkedIn', 'Teman / rekan kerja', 'Email / newsletter', 'Lainnya'];
+  const STD = [['name', 'Nama lengkap', true], ['email', 'Email', true], ['phone', 'Nomor WhatsApp', true], ['company', 'Perusahaan', false], ['job_role', 'Jabatan', false], ['heard_from', 'Tahu event ini dari mana?', false]];
+  const details = e => DETAIL_STEPS.map(([k, label]) => ({ key: k, label, done: k === 'form' ? !!e.form_token : !!String(e[k] || '').trim() }));
   const TIERS = [['Champion', 250], ['Contributor', 150], ['Engaged', 80], ['Observer', 30], ['Passive', 0]];
   const tierOf = p => TIERS.find(([, lo]) => p >= lo)[0];
   const now = () => new Date().toISOString().slice(0, 19);
@@ -46,7 +50,7 @@
     return index;
   }
   function link(email, phone, name) {
-    if (!ctx.bundle) return { member_id: null, match_method: 'tidak dicocokkan (data member hanya ada di mode Admin)' };
+    if (!ctx.bundle) return { member_id: null, match_method: 'belum dicocokkan' };
     const ix = matcher(), e = ix.email[normEmail(email)] || [], p = ix.phone[normPhone(phone)] || [], n = ix.name[normName(name)] || [];
     if (e.length === 1 && p[0] === e[0]) return { member_id: e[0], match_method: 'email+phone' };
     if (e.length === 1 && !p.length) return { member_id: e[0], match_method: 'email' };
@@ -98,7 +102,7 @@
     const c = count(parts);
     return c.length <= 15 && c.filter(([, n]) => n >= 2).reduce((a, [, n]) => a + n, 0) >= parts.length * 0.6 ? parts : null;
   }
-  function analyze(regs) {
+  function analyze(regs, qdefs = []) {
     const n = regs.length;
     if (!n) return { n: 0, facts: [], breakdowns: [], questions: [] };
     const mem = regs.filter(r => r.bg.member), M = r => r.bg.member;
@@ -127,6 +131,12 @@
     for (const k of keys) {
       const vals = regs.map(r => r.answers?.[k]).filter(Boolean);
       if (!vals.length) continue;
+      const qd = qdefs.find(q => q.label === k);
+      if (qd && ['choice', 'multi'].includes(qd.type)) {
+        const parts = vals.flatMap(v => qd.type === 'multi' ? v.split(', ') : [v]), cnt = Object.fromEntries(count(parts));
+        questions.push({ q: k, answered: vals.length, kind: 'choice', multi: qd.type === 'multi', items: [...qd.options.map(o => ({ label: o, n: cnt[o] || 0 })), ...Object.entries(cnt).filter(([o]) => !qd.options.includes(o)).map(([label, n2]) => ({ label, n: n2 }))] });
+        continue;
+      }
       const multi = vals.some(v => v.includes(', ')) ? splitMulti(vals) : null;
       const c = count(multi || vals), avg = vals.reduce((a, v) => a + v.length, 0) / vals.length;
       if (multi || (c.length <= 12 && vals.length >= 3 && c.length <= vals.length * 0.7 && avg < 60)) questions.push({ q: k, answered: vals.length, kind: 'choice', multi: !!multi, items: c.slice(0, 10).map(([label, k2]) => ({ label, n: k2 })) });
@@ -171,19 +181,19 @@
 
   // ---------- endpoints ----------
   const summary = (db, e) => {
-    const R = e.registrants, done = e.checklist.filter(x => x.done).length;
-    return { ...Object.fromEntries(Object.entries(e).filter(([k]) => !['checklist', 'registrants'].includes(k))),
-      progress: { done, total: e.checklist.length, pct: e.checklist.length ? Math.round(done / e.checklist.length * 100) : 0 },
+    const R = e.registrants, steps = [...e.checklist.map(x => !!x.done), ...details(e).map(x => x.done)], done = steps.filter(Boolean).length;
+    return { ...Object.fromEntries(Object.entries(e).filter(([k]) => !['checklist', 'registrants', 'form_questions'].includes(k))),
+      progress: { done, total: steps.length, pct: steps.length ? Math.round(done / steps.length * 100) : 0 }, details: details(e),
       reg: R.length, approved: R.filter(r => r.decision === 'approved').length, pending: R.filter(r => r.decision === 'pending').length, declined: R.filter(r => r.decision === 'declined').length,
       attended: R.filter(r => r.attended === true).length, members: R.filter(r => r.member_id).length, contributors: db.contributors.filter(c => c.event_key === `app:${e.event_id}`).length };
   };
   function cleanInfo(b, partial) {
-    const keys = ['name', 'date', 'time', 'format', 'location', 'segment', 'capacity', 'pic', 'description', 'status', 'form_url'], out = {};
+    const keys = ['name', 'date', 'time', 'format', 'location', 'segment', 'capacity', 'pic', 'description', 'status'], out = {};
     for (const k of keys) if (k in b) out[k] = String(b[k] ?? '').trim().slice(0, 2000);
     if ((!partial || 'name' in out) && !out.name) return [out, 'Nama event wajib diisi.'];
-    if ((!partial || 'date' in out) && !/^\d{4}-\d{2}-\d{2}$/.test(out.date || '')) return [out, 'Tanggal event wajib diisi (format YYYY-MM-DD).'];
+    if (out.date && !/^\d{4}-\d{2}-\d{2}$/.test(out.date)) return [out, 'Format tanggal harus YYYY-MM-DD.'];
+    if (!partial) out.date ||= '';
     if (out.capacity) { if (!/^\d+$/.test(out.capacity)) return [out, 'Kapasitas harus berupa angka.']; out.capacity = +out.capacity; } else if ('capacity' in out) out.capacity = null;
-    if (out.form_url && !/^https?:\/\//.test(out.form_url)) return [out, 'Link form harus diawali http:// atau https://'];
     return [out, null];
   }
   async function reportEvents() {
@@ -202,7 +212,8 @@
       const [info, e1] = cleanInfo(body, false); if (e1) return err(e1);
       const eid = id();
       db.events[eid] = { event_id: eid, status: 'Rencana', ...info, created_by: actor, created_at: now(), updated_at: now(),
-        checklist: (body.checklist || []).filter(x => String(x.label || '').trim()).map((x, i) => ({ item_id: id(), event_id: eid, phase: PHASES.includes(x.phase) ? x.phase : 'Pra-event', label: String(x.label).trim().slice(0, 300), sort: i, done: 0, done_by: null, done_at: null })),
+        form_token: null, form_open: 0, form_questions: [],
+        checklist: (body.checklist || Object.entries(TEMPLATE).flatMap(([phase, ls]) => ls.map(label => ({ phase, label })))).filter(x => String(x.label || '').trim()).map((x, i) => ({ item_id: id(), event_id: eid, phase: PHASES.includes(x.phase) ? x.phase : 'Pra-event', label: String(x.label).trim().slice(0, 300), sort: i, done: 0, done_by: null, done_at: null })),
         registrants: [] };
       save(db); return ok({ event_id: eid });
     }
@@ -237,12 +248,37 @@
       if ('decision' in body) { if (!DECISIONS[body.decision]) return err('Keputusan tidak dikenal.'); Object.assign(r, { decision: body.decision, decided_by: body.decision === 'pending' ? null : actor, decided_at: body.decision === 'pending' ? null : now(), decision_note: String(body.note || '').slice(0, 500) }); }
       save(db); return ok({ saved: true });
     }
-    if (!(m = ep.match(/^app-events\/([\w]+)(?:\/(checklist|registrants))?$/))) return null;
+    if ((m = ep.match(/^public\/form\/([\w]+)$/))) {
+      const e = Object.values(db.events).find(x => x.form_token === m[1]); if (!e) return err('Form tidak ditemukan.', 404);
+      const pf = { name: e.name, date: e.date, time: e.time, format: e.format, location: e.location, segment: e.segment, description: e.description,
+        open: !!e.form_open && !['Selesai', 'Dibatalkan'].includes(e.status), fields: STD.map(([key, label, required]) => ({ key, label, required, ...(key === 'heard_from' ? { options: HEARD } : {}) })), questions: e.form_questions || [] };
+      if (method === 'GET') return ok(pf);
+      if (!pf.open) return err('Pendaftaran untuk event ini sudah ditutup.');
+      if (String(body.website || '').trim()) return ok({ saved: true });
+      const rec = Object.fromEntries(STD.map(([k]) => [k, String(body[k] || '').trim().slice(0, 200)]));
+      for (const [k, label, req] of STD) if (req && !rec[k]) return err(`${label} wajib diisi.`);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rec.email)) return err('Format email tidak valid.');
+      if (!normPhone(rec.phone)) return err('Nomor WhatsApp tidak valid.');
+      const answers = {}, given = body.answers || {};
+      for (const q of pf.questions) {
+        let v = given[q.id];
+        v = q.type === 'multi' ? (Array.isArray(v) ? v.filter(x => q.options.includes(x)) : []).join(', ') : q.type === 'choice' ? (q.options.includes(v) ? v : '') : String(v || '').trim().slice(0, 1000);
+        if (q.required && !v) return err(`Pertanyaan "${q.label}" wajib diisi.`);
+        if (v) answers[q.label] = v;
+      }
+      addReg(db, e, { ...rec, answers, submitted_at: now() }, 'Form pendaftaran Communiverse');
+      save(db); return ok({ saved: true });
+    }
+    if (!(m = ep.match(/^app-events\/([\w]+)(?:\/(checklist|registrants|form))?$/))) return null;
     const e = db.events[m[1]]; if (!e) return err('Event tidak ditemukan.', 404);
     if (!m[2] && method === 'GET') {
+      if (ctx.bundle && e.registrants.some(r => r.match_method === 'belum dicocokkan')) {
+        e.registrants.filter(r => r.match_method === 'belum dicocokkan').forEach(r => Object.assign(r, link(r.email, r.phone, r.name))); save(db);
+      }
       const regs = e.registrants.map(r => ({ ...r, bg: background(db, e, r) }));
       const contributors = db.contributors.filter(c => c.event_key === `app:${e.event_id}`).map(c => { const x = liveMember(db, c.member_id); return { ...c, member: x && { id: x.id, name: x.name, segment: x.segment, company: x.company, role: x.role, tier: x.tier, score: x.score } }; });
-      return ok({ event: summary(db, e), checklist: [...e.checklist].sort((a, b) => a.sort - b.sort), registrants: regs, contributors, analysis: analyze(regs), can_write: canWrite, roles: ROLES, phases: PHASES, formats: FORMATS, statuses: STATUSES, contrib_points: PTS, decisions: DECISIONS });
+      return ok({ event: summary(db, e), checklist: [...e.checklist].sort((a, b) => a.sort - b.sort), registrants: regs, contributors, analysis: analyze(regs, e.form_questions || []), can_write: canWrite, roles: ROLES, phases: PHASES, formats: FORMATS, statuses: STATUSES, contrib_points: PTS, decisions: DECISIONS,
+        form: { token: e.form_token, open: !!e.form_open, questions: e.form_questions || [] } });
     }
     if (W()) return W();
     if (!m[2]) {
@@ -252,9 +288,26 @@
       db.contributors.filter(c => c.event_key === `app:${e.event_id}`).forEach(c => { c.event_name = e.name; c.event_date = e.date; });
       save(db); return ok({ saved: true });
     }
+    if (m[2] === 'form') {
+      if (body.op === 'create' || (body.op === 'open' && !e.form_token)) { e.form_token ||= id().slice(0, 10); e.form_open = 1; }
+      if (body.op === 'open' || body.op === 'close') e.form_open = body.op === 'open' ? 1 : 0;
+      if (body.questions) {
+        const qs = [];
+        for (const q of body.questions.slice(0, 15)) {
+          const label = String(q.label || '').trim().slice(0, 200), type = ['text', 'long', 'choice', 'multi'].includes(q.type) ? q.type : 'text';
+          const options = (q.options || []).map(o => String(o).trim()).filter(Boolean).slice(0, 15);
+          if (!label) continue;
+          if (['choice', 'multi'].includes(type) && options.length < 2) return err(`Pertanyaan "${label}": isi minimal 2 pilihan jawaban.`);
+          qs.push({ id: q.id || id().slice(0, 6), label, type, options: ['choice', 'multi'].includes(type) ? options : [], required: !!q.required });
+        }
+        e.form_questions = qs;
+      }
+      save(db); return ok({ saved: true });
+    }
     if (m[2] === 'checklist') {
       if (body.op === 'add') { const l = String(body.label || '').trim(); if (!l) return err('Isi nama item checklist.'); e.checklist.push({ item_id: id(), event_id: e.event_id, phase: PHASES.includes(body.phase) ? body.phase : 'Pra-event', label: l.slice(0, 300), sort: e.checklist.length + 1, done: 0 }); }
       else if (body.op === 'toggle') { const it = e.checklist.find(x => x.item_id === body.item_id); if (!it) return err('Item tidak ditemukan.'); Object.assign(it, body.done ? { done: 1, done_by: actor, done_at: now() } : { done: 0, done_by: null, done_at: null }); }
+      else if (body.op === 'pic') { const it = e.checklist.find(x => x.item_id === body.item_id); if (!it) return err('Item tidak ditemukan.'); it.pic = String(body.pic || '').trim().slice(0, 80); }
       else if (body.op === 'delete') e.checklist = e.checklist.filter(x => x.item_id !== body.item_id);
       else return err('Operasi checklist tidak dikenal.');
       save(db); return ok({ saved: true });
@@ -298,7 +351,7 @@
   }
 
   window.DemoEvents = {
-    isEventApi: ep => ep === 'app-events' || ep === 'event-options' || ep === 'contributors' || /^(app-events|registrations)\//.test(ep),
+    isEventApi: ep => ep === 'app-events' || ep === 'event-options' || ep === 'contributors' || /^(app-events|registrations|public)\//.test(ep),
     async call(ep, method, opts, { bundle, period, canWrite, actor }) {
       ctx = { bundle, period }; if (!bundle) index = null;
       const ct = (opts?.headers?.['Content-Type'] || opts?.headers?.['content-type'] || '').toLowerCase();

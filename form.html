@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pendaftaran Event · Communiverse</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+  <style>
+    body { background: var(--page); min-height: 100vh; }
+    .fw { max-width: 640px; margin: 0 auto; padding: 32px 16px 64px; }
+    .fw-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+    .fw-head { background: linear-gradient(135deg, var(--brand), var(--brand-ink)); color: #fff; border-radius: 18px; padding: 24px; margin-bottom: 16px; }
+    .fw-head h1 { color: #fff; font-size: 24px; line-height: 1.25; }
+    .fw-head .meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; font-weight: 600; opacity: .92; }
+    .fw-head p { margin: 12px 0 0; font-size: 14px; line-height: 1.6; opacity: .95; white-space: pre-line; }
+    .fw .card { padding: 22px; }
+    .fw .fld { margin-bottom: 14px; }
+    .fw .fld > span .req { color: var(--bad); }
+    .fw .opts { display: grid; gap: 6px; }
+    .fw .opt { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; cursor: pointer; }
+    .fw .opt input { margin-top: 3px; accent-color: var(--brand); }
+    .fw .input, .fw .select { font-size: 14px; padding: 10px 12px; width: 100%; }
+    .fw .btn { width: 100%; justify-content: center; padding: 12px; font-size: 15px; }
+    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+    .fw-err { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-weight: 600; font-size: 13px; }
+    .fw-done { text-align: center; padding: 36px 22px; }
+    .fw-done .ok { width: 56px; height: 56px; border-radius: 50%; background: var(--good-soft); color: var(--good); display: grid; place-items: center; margin: 0 auto 14px; font-size: 28px; font-weight: 800; }
+  </style>
+</head>
+<body>
+  <div class="fw">
+    <div class="fw-brand"><div class="brand-mark">C</div><div><div class="brand-name">Communiverse</div><div class="brand-sub">Pendaftaran event</div></div></div>
+    <div id="fw"><div class="skeleton"></div></div>
+  </div>
+  <script src="demo-events.js"></script>
+  <script>
+  // GitHub Pages has no server: the form talks to demo-events.js, which keeps registrations in this browser
+  (() => { const rf = window.fetch.bind(window);
+    window.fetch = async (input, opts) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (!url.startsWith('/api/public/')) return rf(input, opts);
+      const r = await window.DemoEvents.call(url.slice(5).split('?')[0], (opts?.method || 'GET').toUpperCase(), opts, { bundle: null, canWrite: false, actor: 'publik' });
+      return new Response(JSON.stringify(r ? r.body : { error: 'Tidak tersedia.' }), { status: r ? r.status : 404, headers: { 'content-type': 'application/json' } });
+    }; })();
+  </script>
+  <script>
+  (() => {
+    'use strict';
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const tgl = iso => { if (!iso) return ''; const [y, m, d] = iso.split('-'); return `${+d} ${BULAN[+m - 1]} ${y}`; };
+    const token = (location.pathname.match(/\/daftar\/([0-9a-f]+)/) || [])[1] || new URLSearchParams(location.search).get('t') || location.hash.slice(1);
+    const root = document.getElementById('fw');
+    const api = (opts) => fetch(`/api/public/form/${encodeURIComponent(token || 'x')}`, opts).then(async r => ({ status: r.status, data: await r.json() }));
+    const fail = (t, p) => { root.innerHTML = `<div class="card fw-done"><h2>${esc(t)}</h2><p class="kpi-desc" style="margin-top:8px">${esc(p)}</p></div>`; };
+    api().then(({ status, data: f }) => {
+      if (status !== 200) return fail('Form tidak ditemukan', 'Periksa kembali link pendaftaran yang kamu terima.');
+      document.title = `Daftar: ${f.name} · Communiverse`;
+      const head = `<div class="fw-head"><div style="font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;opacity:.85">Form pendaftaran</div><h1>${esc(f.name)}</h1>
+        <div class="meta">${[f.date && tgl(f.date), f.time, f.format, f.location, f.segment && f.segment !== 'Semua segmen' && `Segmen ${f.segment}`].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>${f.description ? `<p>${esc(f.description)}</p>` : ''}</div>`;
+      if (!f.open) { root.innerHTML = head + '<div class="card fw-done"><h2>Pendaftaran ditutup</h2><p class="kpi-desc" style="margin-top:8px">Terima kasih atas minatmu. Pantau info event berikutnya di grup Communiverse.</p></div>'; return; }
+      const req = r => r ? ' <span class="req">*</span>' : '';
+      const std = f.fields.map(x => x.options
+        ? `<label class="fld"><span>${esc(x.label)}${req(x.required)}</span><select class="select" name="${x.key}"><option value="">Pilih…</option>${x.options.map(o => `<option>${esc(o)}</option>`).join('')}</select></label>`
+        : `<label class="fld"><span>${esc(x.label)}${req(x.required)}</span><input class="input" name="${x.key}" ${x.key === 'email' ? 'type="email" autocomplete="email"' : x.key === 'phone' ? 'type="tel" autocomplete="tel" placeholder="08…"' : x.key === 'name' ? 'autocomplete="name"' : ''} maxlength="200"></label>`).join('');
+      const qs = f.questions.map(q => {
+        const lab = `<span>${esc(q.label)}${req(q.required)}</span>`;
+        if (q.type === 'choice') return `<div class="fld">${lab}<div class="opts">${q.options.map(o => `<label class="opt"><input type="radio" name="q_${q.id}" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('')}</div></div>`;
+        if (q.type === 'multi') return `<div class="fld">${lab}<div class="opts">${q.options.map(o => `<label class="opt"><input type="checkbox" name="q_${q.id}" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('')}</div></div>`;
+        return `<label class="fld">${lab}${q.type === 'long' ? `<textarea class="input" name="q_${q.id}" rows="4" maxlength="1000"></textarea>` : `<input class="input" name="q_${q.id}" maxlength="1000">`}</label>`;
+      }).join('');
+      root.innerHTML = `${head}<form class="card" id="ff" novalidate><div class="fw-err" id="ferr" hidden></div>${std}${qs}
+        <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+        <button class="btn" type="submit">Kirim pendaftaran</button><p class="kpi-desc" style="margin-top:10px;text-align:center">Demo: isian hanya tersimpan di browser ini, tidak terkirim ke mana pun.</p></form>`;
+      const form = document.getElementById('ff'), err = document.getElementById('ferr');
+      form.onsubmit = async ev => {
+        ev.preventDefault(); err.hidden = true;
+        const fd = new FormData(form), body = { answers: {} };
+        for (const x of f.fields) body[x.key] = (fd.get(x.key) || '').trim();
+        body.website = fd.get('website') || '';
+        for (const q of f.questions) body.answers[q.id] = q.type === 'multi' ? fd.getAll(`q_${q.id}`) : (fd.get(`q_${q.id}`) || '');
+        const btn = form.querySelector('button'); btn.disabled = true;
+        try {
+          const { status, data } = await api({ method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cv': '1' }, body: JSON.stringify(body) });
+          if (status !== 200) { err.textContent = data.error || 'Gagal mengirim. Coba lagi.'; err.hidden = false; scrollTo({ top: 0, behavior: 'smooth' }); return; }
+          root.innerHTML = head + `<div class="card fw-done"><div class="ok">✓</div><h2>Pendaftaran terkirim</h2><p class="kpi-desc" style="margin-top:8px">Terima kasih, ${esc(body.name.split(' ')[0])}! Tim Communiverse akan meninjau pendaftaranmu dan mengabari lewat WhatsApp atau email.</p></div>`;
+          scrollTo({ top: 0 });
+        } catch (e) { err.textContent = 'Koneksi bermasalah. Coba lagi.'; err.hidden = false; } finally { btn.disabled = false; }
+      };
+    }).catch(() => fail('Form tidak bisa dimuat', 'Coba muat ulang halaman ini.'));
+  })();
+  </script>
+</body>
+</html>

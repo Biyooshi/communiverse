@@ -17,7 +17,8 @@ const SEGMENTS = ['Marketing', 'HR', 'Business Owner'];
 const TIERS = ['Champion', 'Contributor', 'Engaged', 'Observer', 'Passive'];
 const TIER_MIN = { Champion: 250, Contributor: 150, Engaged: 80, Observer: 30, Passive: 0 };
 const NEXT = { Passive: ['Observer', 30], Observer: ['Engaged', 80], Engaged: ['Contributor', 150], Contributor: ['Champion', 250] };
-const CONTRIB_PTS = 20;  // points per contributor role (server: events_app.CONTRIB_POINTS)
+const CONTRIB_PTS = 20;
+const ROLES_ORDER = ['MC', 'Moderator', 'Speaker', 'Narasumber', 'Panelis', 'Host', 'Fasilitator', 'Volunteer / Panitia'];  // points per contributor role (server: events_app.CONTRIB_POINTS)
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 
 const ICONS = {
@@ -1123,16 +1124,14 @@ async function pageEvent(view, i) {
   ${e.feedback || e.responses?.length ? `<section class="section">${sectionHead('Feedback Peserta', `${e.responses?.length || e.feedback.n} responden · skala 1–5`)}<div class="grid g4" style="grid-template-columns:repeat(5,minmax(0,1fr))">${[['overall', 'Keseluruhan'], ['konten', 'Konten'], ['moderator', 'Moderator'], ['networking', 'Networking'], ['venue', 'Venue & logistik']].map(([k, l]) => { const vals = (e.responses || []).map(x => x[k]).filter(v => v != null); const v = vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : e.feedback?.[k]; return `<div class="card"><div class="kpi-desc">${l}</div><div class="kpi-value num" style="margin-top:6px">${v ?? '—'}<small>/ 5</small></div>${bar(v || 0, 5, 'var(--good)')}</div>`; }).join('')}</div>
     ${e.responses?.some(x => x.enjoy || x.improve) ? `<div class="grid g2" style="margin-top:16px"><div class="card"><div class="card-title">Yang paling disukai</div>${e.responses.filter(x => x.enjoy).slice(0, 8).map(x => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('heart')}</span><div class="grow"><div class="kpi-desc" style="color:var(--ink-2)">"${esc(x.enjoy.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div>
       <div class="card"><div class="card-title">Saran perbaikan</div>${e.responses.filter(x => x.improve).slice(0, 8).map(x => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico">${icon('spark')}</span><div class="grow"><div class="kpi-desc" style="color:var(--ink-2)">"${esc(x.improve.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div></div>` : ''}</section>` : ''}
-  ${admin() ? `<section class="section">${sectionHead('Kontributor', `Member yang menjadi MC, speaker, moderator, atau peran lain di event ini. Kontributor yang dicatat di aplikasi mendapat +${CONTRIB_PTS} poin.`, `<button class="btn" id="rep-addc">${icon('plus')} Tambah kontributor</button>`)}
+  ${admin() ? `<section class="section">${sectionHead('Kontributor', `Member yang menjadi MC, speaker, moderator, atau peran lain di event ini. Ketik nama di kolom perannya; setiap peran mendapat +${CONTRIB_PTS} poin.`)}
     ${e.contributors?.length ? `<div class="kpi-desc" style="margin-bottom:8px">Dari PDF Monthly Meeting</div><div class="grid g3">${e.contributors.map(c => c.id ? memberCard({ ...(S.byId[c.id] || {}), id: c.id, name: c.name, segment: c.segment, role: c.role }) : '').join('')}</div>` : ''}
-    ${e.app_contributors?.length ? `<div class="kpi-desc" style="margin:14px 0 8px">Dicatat di aplikasi</div><div class="card">${e.app_contributors.map(c => contribRow({ ...c, member: S.byId[c.id] }, true)).join('')}</div>` : ''}
-    ${!e.contributors?.length && !e.app_contributors?.length ? empty('Belum ada kontributor tercatat', 'Klik <b>Tambah kontributor</b> untuk mencatat MC, speaker, atau moderator event ini.', 'mic') : ''}</section>
+    <div class="kpi-desc" style="margin:14px 0 8px">Dicatat di aplikasi</div><div class="card" id="rep-board">${contribBoardHtml((e.app_contributors || []).map(c => ({ ...c, member_id: c.id, member: S.byId[c.id] })), ROLES_ORDER, true)}</div></section>
   <section class="section">${sectionHead('Daftar Peserta', R.length ? `${R.length} baris di sheet Master Event. Member tertaut ke profilnya lewat email, nomor WhatsApp, atau nama lengkap.` : '')}
     ${R.length ? `<div class="tabs" id="ev-tabs"><button class="tab on" data-k="hadir">Hadir<span class="count">${came.length}</span></button>${noCol ? '' : `<button class="tab" data-k="tidak">Tidak hadir<span class="count">${missed.length}</span></button>${unknown.length ? `<button class="tab" data-k="kosong">Status kosong<span class="count">${unknown.length}</span></button>` : ''}`}<button class="tab" data-k="semua">Semua pendaftar<span class="count">${R.length}</span></button></div><div id="ev-list" style="margin-top:12px"></div>`
       : empty('Daftar peserta tidak tersedia', 'Tab event ini tidak ada di sheet Master Event.', 'users')}</section>` : ''}`;
   if (admin()) {
-    $('#rep-addc').onclick = () => openContributorModal({ eventKey: e.event_key, eventName: e.name, onDone: () => route() });
-    bindContribRemove(view, () => route());
+    bindContribBoard($('#rep-board'), e.event_key, (e.app_contributors || []).map(c => ({ ...c, member_id: c.id })), () => route());
   }
   if (admin() && R.length) {
     const draw = k => {
@@ -1197,59 +1196,32 @@ function eventFormHtml(e, meta) {
   const opt = (list, cur) => list.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
   return `<div class="form-grid">
     <label class="fld span2"><span>Nama event *</span><input class="input" name="name" value="${v('name')}" placeholder="mis. KULA HR Talks &amp; Connect" maxlength="200"></label>
-    <label class="fld"><span>Tanggal *</span><input class="input" type="date" name="date" value="${v('date')}"></label>
     <label class="fld"><span>Jam</span><input class="input" name="time" value="${v('time')}" placeholder="mis. 14.00–17.00 WIB"></label>
     <label class="fld"><span>Format</span><select class="select" name="format">${opt(meta.formats, e.format)}</select></label>
-    <label class="fld"><span>Segmen sasaran</span><select class="select" name="segment">${opt(['Semua segmen', ...SEGMENTS], e.segment)}</select></label>
-    <label class="fld span2"><span>Lokasi / link meeting</span><input class="input" name="location" value="${v('location')}" placeholder="Nama venue dan alamat, atau link Zoom / Google Meet"></label>
-    <label class="fld"><span>Kapasitas peserta</span><input class="input" type="number" min="0" name="capacity" value="${v('capacity')}" placeholder="mis. 40"></label>
-    <label class="fld"><span>PIC</span><input class="input" name="pic" value="${v('pic')}" placeholder="Penanggung jawab"></label>
-    <label class="fld span2"><span>Link form pendaftaran</span><input class="input" name="form_url" value="${v('form_url')}" placeholder="https://forms.gle/…"></label>
+    <label class="fld span2"><span>Segmen sasaran</span><select class="select" name="segment">${opt(['Semua segmen', ...SEGMENTS], e.segment)}</select></label>
     <label class="fld span2"><span>Deskripsi</span><textarea class="input" name="description" rows="3" placeholder="Tema, tujuan, dan siapa yang cocok ikut">${v('description')}</textarea></label>
-    ${e.event_id ? `<label class="fld"><span>Status event</span><select class="select" name="status">${opt(meta.statuses, e.status)}</select></label>` : ''}
+    ${e.event_id ? `<label class="fld"><span>Status event</span><select class="select" name="status">${opt(meta.statuses, e.status)}</select></label>
+    <label class="fld"><span>Kapasitas peserta</span><input class="input" type="number" min="0" name="capacity" value="${v('capacity')}" placeholder="mis. 40"></label>` : ''}
   </div>`;
 }
-function checklistBuilder(tpl, phases) {
-  return `<div class="ck-build">${phases.map(ph => `<div class="ck-phase" data-phase="${esc(ph)}"><div class="ck-phase-head">${esc(ph)}</div>
-    ${(tpl[ph] || []).map(l => `<label class="ck-item"><input type="checkbox" checked data-ck value="${esc(l)}"><span>${esc(l)}</span></label>`).join('')}
-    <div class="ck-add"><input class="input" placeholder="Tambah item ${esc(ph.toLowerCase())}…" data-ck-new><button type="button" class="btn ghost" data-ck-add>${icon('plus')}</button></div></div>`).join('')}</div>`;
-}
-function bindChecklistBuilder(root) {
-  $$('.ck-phase', root).forEach(p => {
-    const inp = $('[data-ck-new]', p);
-    const add = () => {
-      const v = inp.value.trim(); if (!v) return;
-      $('.ck-add', p).insertAdjacentHTML('beforebegin', `<label class="ck-item"><input type="checkbox" checked data-ck value="${esc(v)}"><span>${esc(v)}</span></label>`);
-      inp.value = ''; inp.focus();
-    };
-    $('[data-ck-add]', p).onclick = add;
-    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
-  });
-}
-const collectChecklist = root => $$('.ck-phase', root).flatMap(p => $$('[data-ck]:checked', p).map(c => ({ phase: p.dataset.phase, label: c.value })));
 
 function openEventModal(meta, e = null) {
   if (e) {
     openModal('Ubah informasi event', eventFormHtml(e, meta), { onSubmit: async form => { await post(`/api/app-events/${e.event_id}`, formData(form)); toast('Informasi event tersimpan'); route(); } });
     return;
   }
-  const m = openModal('Tambah event', `<div class="form-sec">Informasi event</div>${eventFormHtml({ format: 'Offline', segment: 'Semua segmen' }, meta)}
-    <div class="form-sec">Checklist persiapan</div><p class="kpi-desc" style="margin:-4px 0 10px">Item standar sudah dicentang. Hilangkan centang yang tidak perlu, atau tambah item sendiri. Checklist masih bisa diubah setelah event dibuat.</p>
-    ${checklistBuilder(meta.template, meta.phases)}`, {
-    wide: true, submit: 'Buat event',
-    onSubmit: async (form, root) => {
-      const r = await post('/api/app-events', { ...formData(form), checklist: collectChecklist(root) });
-      toast('Event dibuat'); location.hash = `#/ev/${r.event_id}`;
-    },
+  openModal('Tambah event', eventFormHtml({ format: 'Offline', segment: 'Semua segmen' }, meta), {
+    submit: 'Buat event', sub: 'Tanggal, lokasi, PIC, dan form pendaftaran diatur di checklist setelah event dibuat.',
+    onSubmit: async form => { const r = await post('/api/app-events', formData(form)); toast('Event dibuat · checklist siap diisi'); location.hash = `#/ev/${r.event_id}`; },
   });
-  bindChecklistBuilder(m);
 }
+const formLink = token => (window.CV_FORM_URL ? window.CV_FORM_URL(token) : `${location.origin}/daftar/${token}`);
 
 // ---------- event card on the Events page ----------
 function appEventCard(e) {
   const p = e.progress, col = p.pct === 100 ? 'var(--good)' : p.pct >= 50 ? 'var(--brand)' : 'var(--warn)';
   const st = (l, v, c) => `<div class="ev-stat"><div class="kpi-desc">${l}</div><b class="num"${c ? ` style="color:${c}"` : ''}>${v}</b></div>`;
-  return `<a class="card click" href="#/ev/${e.event_id}"><div class="card-head"><div><div class="card-title">${esc(e.name)}</div><div class="card-sub">${tgl(e.date)}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div></div>${statusChip(e.status)}</div>
+  return `<a class="card click" href="#/ev/${e.event_id}"><div class="card-head"><div><div class="card-title">${esc(e.name)}</div><div class="card-sub">${e.date ? tgl(e.date) : 'Tanggal belum ditentukan'}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div></div>${statusChip(e.status)}</div>
     <div class="ev-stats">${st('Pendaftar', e.reg)}${st('Menunggu', e.pending, e.pending ? 'var(--warn)' : '')}${st('Disetujui', e.approved, 'var(--good)')}</div>
     ${bar(p.pct, 100, col)}<div class="meter-row"><span>Checklist</span><span>${p.total ? `${p.done}/${p.total} · ${p.pct}%` : 'belum ada item'}</span></div></a>`;
 }
@@ -1284,6 +1256,26 @@ function bindContribRemove(root, done) {
     if (!confirm('Hapus kontributor ini? Poin kontributornya (+20) ikut dicabut.')) return;
     try { await post('/api/contributors', { remove: b.dataset.rmC }); toast('Kontributor dihapus'); done(); } catch (ex) { toast(ex.message); }
   });
+}
+// one column per role (MC, Moderator, Speaker, ...): type a name, pick it, done (+20 points each)
+function contribBoardHtml(list, roles, W) {
+  const shown = W ? roles : roles.filter(r => list.some(c => c.role === r));
+  const extra = [...new Set(list.map(c => c.role).filter(r => !roles.includes(r)))];
+  const col = r => { const l = list.filter(c => c.role === r);
+    return `<div class="cb-col" data-role="${esc(r)}"><div class="cb-head"><span>${esc(r)}</span><span class="kpi-desc">${l.length || ''}</span></div>
+      ${l.map(c => { const m = c.member || { name: '(member tidak aktif)' }; return `<div class="cb-person">${avatar(m, 'sm')}<span class="grow">${admin() && m.id ? `<a class="link" href="#/member/${m.id}">${esc(m.name)}</a>` : esc(m.name)}<span class="kpi-desc">${esc(m.company || m.segment || '')}</span></span>${W ? `<button class="icon-btn sm" type="button" data-rm-c="${c.contrib_id}" aria-label="Hapus" data-tip="Hapus">${icon('x')}</button>` : ''}</div>`; }).join('')}
+      ${W ? `<div class="cb-add"><input class="input" data-mp-q placeholder="Ketik nama…" autocomplete="off"><div class="mp-res" data-mp-res></div></div>` : (l.length ? '' : '<div class="kpi-desc">—</div>')}</div>`; };
+  return (shown.length || extra.length) ? `<div class="cb-grid">${[...shown, ...extra].map(col).join('')}</div>` : '<div class="kpi-desc">Belum ada kontributor tercatat.</div>';
+}
+function bindContribBoard(root, eventKey, list, reload) {
+  $$('.cb-col', root).forEach(colEl => {
+    if (!$('[data-mp-q]', colEl)) return;
+    const role = colEl.dataset.role;
+    bindPicker(colEl, async m => {
+      try { const r = await post('/api/contributors', { event_key: eventKey, people: [{ member_id: m.id, role }] }); toast(r.added ? `${m.name} dicatat sebagai ${role} · +${r.points_each} poin` : 'Sudah tercatat'); reload(); } catch (ex) { toast(ex.message); }
+    }, () => new Set(list.filter(c => c.role === role).map(c => c.member_id || c.id)));
+  });
+  bindContribRemove(root, reload);
 }
 async function openContributorModal({ eventKey, eventName, memberId, onDone }) {
   await members();
@@ -1439,6 +1431,7 @@ function analysisHtml(a) {
 async function pageAppEvent(view, id) {
   if (admin()) await members();
   const load = async () => {
+    if (admin()) await members();   // a save resets the member cache; the name pickers need it
     const d = await api(`/api/app-events/${id}`);
     const y = scrollY;
     render(d);
@@ -1452,7 +1445,7 @@ async function pageAppEvent(view, id) {
     const loc = e.location && /^https?:\/\//.test(e.location) ? `<a class="link" href="${esc(e.location)}" target="_blank" rel="noopener">Buka link</a>` : esc(e.location || '—');
     view.innerHTML = `
     <a class="link" href="#/events">${icon('back')} Semua event</a>
-    <div class="page-head" style="margin-top:12px"><div><div class="eyebrow">${tgl(e.date)}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div><h1>${esc(e.name)}</h1>
+    <div class="page-head" style="margin-top:12px"><div><div class="eyebrow">${e.date ? tgl(e.date) : 'Tanggal belum ditentukan'}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div><h1>${esc(e.name)}</h1>
       <div class="chips" style="margin-top:10px">${statusChip(e.status)}${e.segment ? `<span class="chip">${esc(e.segment)}</span>` : ''}${e.pic ? `<span class="chip">PIC: ${esc(e.pic)}</span>` : ''}</div>
       ${e.description ? `<p class="lead" style="margin-top:10px">${esc(e.description)}</p>` : ''}</div>
       ${W ? `<div class="head-actions"><button class="btn ghost" id="ae-edit">Ubah info</button><button class="btn ghost" id="ae-del">Hapus event</button></div>` : ''}</div>
@@ -1465,23 +1458,34 @@ async function pageAppEvent(view, id) {
     <div class="grid g-side" style="margin-top:16px">
       <div class="card"><div class="card-head"><div><div class="card-title">Checklist event</div><div class="card-sub">${p.total ? `${p.done} dari ${p.total} item selesai` : 'Belum ada item'}</div></div><span class="ck-pct num">${p.pct}%</span></div>
         ${bar(p.pct, 100, p.pct === 100 ? 'var(--good)' : 'var(--brand)')}
+        <datalist id="pic-dl">${[...new Set([e.pic, ...ck.map(x => x.pic)].filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+        <div class="ck-group"><div class="ck-phase-head">Detail event<span class="kpi-desc">${e.details.filter(x => x.done).length}/${e.details.length}</span></div>
+          ${e.details.map(x => { const ic = `<span class="det-ico ${x.done ? 'on' : ''}">${x.done ? icon('check') : ''}</span>`;
+            if (x.key === 'form') return `<div class="ck-row det ${x.done ? 'done' : ''}">${ic}<span class="det-l">${esc(x.label)}</span><span class="det-v">${e.form_token ? `<a class="link" href="#ae-form" data-goto-form>Lihat form</a>` : W ? `<button class="btn sm" type="button" data-form-create>Buat form</button>` : 'Belum dibuat'}</span></div>`;
+            const val = e[x.key] || '', show = x.key === 'date' ? (val ? tgl(val) : '—') : (val || '—');
+            const ph = { time: 'mis. 14.00–17.00 WIB', location: 'Nama venue / alamat, atau link Zoom', pic: 'Nama penanggung jawab' }[x.key] || '';
+            return `<div class="ck-row det ${x.done ? 'done' : ''}">${ic}<span class="det-l">${esc(x.label)}</span>${W ? `<input class="input det-in" ${x.key === 'date' ? 'type="date"' : ''} ${x.key === 'pic' ? 'list="pic-dl"' : ''} data-det="${x.key}" value="${esc(val)}" placeholder="${esc(ph)}">` : `<span class="det-v">${esc(show)}</span>`}</div>`; }).join('')}</div>
         ${d.phases.map(ph => { const l = ck.filter(x => x.phase === ph); if (!l.length && !W) return ''; const dn = l.filter(x => x.done).length;
           return `<div class="ck-group"><div class="ck-phase-head">${esc(ph)}<span class="kpi-desc">${dn}/${l.length}</span></div>
-          ${l.map(x => `<div class="ck-row ${x.done ? 'done' : ''}"><label class="ck-item"><input type="checkbox" data-ck-id="${x.item_id}" ${x.done ? 'checked' : ''} ${W ? '' : 'disabled'}><span>${esc(x.label)}</span></label>${x.done && x.done_by ? `<span class="kpi-desc ck-by">${esc(x.done_by)} · ${tgl(x.done_at)}</span>` : ''}${W ? `<button class="icon-btn sm" type="button" data-ck-del="${x.item_id}" aria-label="Hapus item" data-tip="Hapus item">${icon('x')}</button>` : ''}</div>`).join('')}
+          ${l.map(x => `<div class="ck-row ${x.done ? 'done' : ''}"><label class="ck-item"><input type="checkbox" data-ck-id="${x.item_id}" ${x.done ? 'checked' : ''} ${W ? '' : 'disabled'}><span>${esc(x.label)}</span></label>${W ? `<input class="input ck-pic" list="pic-dl" data-ck-pic="${x.item_id}" value="${esc(x.pic || '')}" placeholder="PIC" aria-label="PIC">` : (x.pic ? `<span class="chip">PIC: ${esc(x.pic)}</span>` : '<span class="kpi-desc">PIC belum diisi</span>')}${W ? `<button class="icon-btn sm" type="button" data-ck-del="${x.item_id}" aria-label="Hapus item" data-tip="Hapus item">${icon('x')}</button>` : ''}</div>`).join('')}
           ${W ? `<div class="ck-add"><input class="input" placeholder="Tambah item ${esc(ph.toLowerCase())}…" data-ck-new="${esc(ph)}"><button class="btn ghost" type="button" data-ck-addp="${esc(ph)}" aria-label="Tambah item">${icon('plus')}</button></div>` : ''}</div>`; }).join('')}</div>
       <div style="display:grid;gap:16px;align-content:start">
-        <div class="card"><div class="card-head"><div><div class="card-title">Kontributor</div><div class="card-sub">MC, speaker, moderator, dan peran lain · +${d.contrib_points} poin per peran</div></div>${W ? `<button class="btn" type="button" id="ae-addc">${icon('plus')} Tambah</button>` : ''}</div>
-          ${d.contributors.length ? d.contributors.map(c => contribRow(c, W)).join('') : '<div class="kpi-desc">Belum ada kontributor tercatat.</div>'}</div>
+        <div class="card" id="ae-form"><div class="card-head"><div><div class="card-title">Form pendaftaran</div><div class="card-sub">Form buatan Communiverse untuk dibagikan ke audiens. Isian langsung masuk ke daftar pendaftar di bawah.</div></div>${e.form_token ? `<span class="chip ${d.form.open ? 'good' : 'bad'}">${d.form.open ? 'Dibuka' : 'Ditutup'}</span>` : ''}</div>
+          ${e.form_token ? `<div class="form-link"><input class="input" readonly value="${esc(formLink(e.form_token))}" id="fl-url" aria-label="Link form"><button class="btn sm" type="button" id="fl-copy">Salin</button><a class="btn sm ghost" href="${esc(formLink(e.form_token))}" target="_blank" rel="noopener">Buka</a></div>
+            <div class="kpi-desc" style="margin-top:8px">Isian standar: nama, email, WhatsApp, perusahaan, jabatan, tahu event dari mana${d.form.questions.length ? ` + ${d.form.questions.length} pertanyaan tambahan` : ''}.</div>
+            ${W ? `<div class="head-actions" style="margin-top:10px"><button class="btn sm ghost" type="button" id="fl-q">Atur pertanyaan</button><button class="btn sm ghost" type="button" id="fl-toggle">${d.form.open ? 'Tutup pendaftaran' : 'Buka pendaftaran'}</button></div>` : ''}`
+            : (W ? `<button class="btn" type="button" data-form-create>${icon('plus')} Buat form pendaftaran</button>` : '<div class="kpi-desc">Form belum dibuat.</div>')}</div>
         <div class="card"><div class="card-title" style="margin-bottom:10px">Informasi event</div><dl class="kv">
-          <dt>Tanggal</dt><dd>${tgl(e.date)}${e.time ? `, ${esc(e.time)}` : ''}</dd><dt>Format</dt><dd>${esc(e.format || '—')}</dd><dt>Lokasi / link</dt><dd>${loc}</dd>
+          <dt>Tanggal</dt><dd>${e.date ? tgl(e.date) : '—'}${e.time ? `, ${esc(e.time)}` : ''}</dd><dt>Format</dt><dd>${esc(e.format || '—')}</dd><dt>Lokasi / link</dt><dd>${loc}</dd>
           <dt>Segmen sasaran</dt><dd>${esc(e.segment || '—')}</dd><dt>Kapasitas</dt><dd>${e.capacity ? `${e.capacity} orang` : '—'}</dd><dt>PIC</dt><dd>${esc(e.pic || '—')}</dd>
-          <dt>Form pendaftaran</dt><dd>${e.form_url ? `<a class="link" href="${esc(e.form_url)}" target="_blank" rel="noopener">Buka form</a>` : '—'}</dd><dt>Dibuat oleh</dt><dd>${esc(e.created_by || '—')} · ${tgl(e.created_at)}</dd></dl></div>
+          <dt>Dibuat oleh</dt><dd>${esc(e.created_by || '—')} · ${tgl(e.created_at)}</dd></dl></div>
       </div>
     </div>
+    <section class="section">${sectionHead('Kontributor', `Tinggal ketik nama di kolom perannya. Setiap peran langsung menambah +${d.contrib_points} poin ke skor member.`)}<div class="card">${contribBoardHtml(d.contributors, d.roles, W)}</div></section>
     <section class="section">${sectionHead('Pendaftar', 'Setiap pendaftar perlu di-approve atau di-decline. Klik baris untuk melihat background check: data form, profil, dan riwayatnya di KULA.', W ? `<div class="head-actions"><button class="btn ghost" type="button" id="ae-manual">${icon('plus')} Tambah manual</button><button class="btn" type="button" id="ae-import">${icon('upload')} Import CSV</button></div>` : '')}
       ${R.length ? `<div class="toolbar"><div class="tabs" id="ae-tabs">${[['pending', 'Menunggu'], ['approved', 'Disetujui'], ['declined', 'Ditolak'], ['all', 'Semua']].map(([k, l]) => `<button class="tab ${AEV.tab === k ? 'on' : ''}" data-k="${k}">${l}<span class="count">${counts[k]}</span></button>`).join('')}</div>
         <input class="input search" id="ae-q" placeholder="Cari nama, perusahaan, atau email…" value="${esc(AEV.q)}"></div><div id="ae-list"></div>`
-        : empty('Belum ada pendaftar', W ? 'Import file CSV hasil Google Form, atau tambah pendaftar satu per satu.' : 'Tim Communiverse belum memasukkan data pendaftar.', 'users')}</section>
+        : empty('Belum ada pendaftar', W ? 'Bagikan link form pendaftaran ke audiens, import CSV, atau tambah pendaftar satu per satu.' : 'Tim Communiverse belum memasukkan data pendaftar.', 'users')}</section>
     <section class="section">${sectionHead('Analisis Singkat Pendaftaran', 'Dihitung otomatis dari isian form pendaftaran dan data member KULA.')}${analysisHtml(d.analysis)}</section>`;
     const drawList = () => {
       const q = AEV.q.trim().toLowerCase();
@@ -1507,10 +1511,14 @@ async function pageAppEvent(view, id) {
       if (!confirm(`Hapus event "${e.name}"? Checklist, pendaftar, dan kontributornya ikut terhapus (poin kontributor dicabut).`)) return;
       await post(`/api/app-events/${e.event_id}`, { delete: true }); toast('Event dihapus'); location.hash = '#/events';
     };
-    $('#ae-addc').onclick = () => openContributorModal({ eventKey: `app:${e.event_id}`, eventName: e.name, onDone: load });
     $('#ae-import').onclick = () => openImportModal(e, load);
     $('#ae-manual').onclick = () => openManualModal(e, load);
-    bindContribRemove(view, load);
+    bindContribBoard(view, `app:${e.event_id}`, d.contributors, load);
+    $$('[data-det]', view).forEach(inp => inp.onchange = async () => { try { await post(`/api/app-events/${e.event_id}`, { [inp.dataset.det]: inp.value.trim() }); toast('Tersimpan'); load(); } catch (ex) { toast(ex.message); } });
+    $$('[data-ck-pic]', view).forEach(inp => inp.onchange = async () => { try { await post(`/api/app-events/${e.event_id}/checklist`, { op: 'pic', item_id: inp.dataset.ckPic, pic: inp.value }); toast('PIC tersimpan'); load(); } catch (ex) { toast(ex.message); } });
+    $$('[data-form-create]', view).forEach(b => b.onclick = async () => { await post(`/api/app-events/${e.event_id}/form`, { op: 'create' }); toast('Form pendaftaran dibuat'); load(); });
+    if ($('#fl-toggle')) $('#fl-toggle').onclick = async () => { await post(`/api/app-events/${e.event_id}/form`, { op: d.form.open ? 'close' : 'open' }); toast(d.form.open ? 'Pendaftaran ditutup' : 'Pendaftaran dibuka'); load(); };
+    if ($('#fl-q')) $('#fl-q').onclick = () => openQuestionsModal(e, d.form.questions, load);
     $$('[data-ck-id]', view).forEach(c => c.onchange = async () => { try { await post(`/api/app-events/${e.event_id}/checklist`, { op: 'toggle', item_id: c.dataset.ckId, done: c.checked }); load(); } catch (ex) { toast(ex.message); } });
     $$('[data-ck-del]', view).forEach(b => b.onclick = async () => { await post(`/api/app-events/${e.event_id}/checklist`, { op: 'delete', item_id: b.dataset.ckDel }); load(); });
     $$('[data-ck-new]', view).forEach(inp => {
@@ -1520,6 +1528,32 @@ async function pageAppEvent(view, id) {
     });
   };
   render(await api(`/api/app-events/${id}`));
+}
+// shared by admin and client: copy the form link, jump to the form card
+document.addEventListener('click', ev => {
+  if (ev.target.closest('#fl-copy')) { const i = $('#fl-url'); i.select(); (navigator.clipboard?.writeText(i.value) || Promise.reject()).then(() => toast('Link form disalin'), () => { document.execCommand('copy'); toast('Link form disalin'); }); }
+  if (ev.target.closest('[data-goto-form]')) { ev.preventDefault(); $('#ae-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+});
+const QTYPE = { text: 'Jawaban singkat', long: 'Paragraf', choice: 'Pilihan ganda (pilih satu)', multi: 'Kotak centang (boleh lebih dari satu)' };
+function openQuestionsModal(e, qs, reload) {
+  const Q = qs.map(q => ({ ...q, options: [...(q.options || [])] }));
+  const m = openModal('Pertanyaan tambahan di form', '<div id="qe"></div><button class="btn ghost" type="button" id="qe-add">' + icon('plus') + ' Tambah pertanyaan</button>', {
+    wide: true, sub: 'Nama, email, WhatsApp, perusahaan, jabatan, dan "tahu event dari mana" sudah otomatis ada. Tambahkan pertanyaan khusus untuk event ini; jawabannya masuk ke analisis pendaftaran.',
+    onSubmit: async () => { sync(); await post(`/api/app-events/${e.event_id}/form`, { questions: Q.map(q => ({ ...q, options: q.options.filter(Boolean) })) }); toast('Pertanyaan form tersimpan'); reload(); },
+  });
+  const sync = () => $$('.qe-row', m).forEach((r, i) => { Q[i].label = $('.qe-label', r).value; Q[i].type = $('.qe-type', r).value; Q[i].required = $('.qe-req', r).checked; Q[i].options = ($('.qe-opts', r)?.value || '').split('\n').map(x => x.trim()); });
+  const draw = () => {
+    $('#qe', m).innerHTML = Q.length ? Q.map((q, i) => `<div class="qe-row card flat"><div class="form-grid">
+      <label class="fld span2"><span>Pertanyaan ${i + 1}</span><input class="input qe-label" value="${esc(q.label)}" placeholder="mis. Topik apa yang paling ingin kamu bahas?"></label>
+      <label class="fld"><span>Jenis jawaban</span><select class="select qe-type">${Object.entries(QTYPE).map(([k, l]) => `<option value="${k}" ${q.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="fld qe-reqw"><span>&nbsp;</span><label class="ck-item"><input type="checkbox" class="qe-req" ${q.required ? 'checked' : ''}><span>Wajib diisi</span></label></label>
+      ${['choice', 'multi'].includes(q.type) ? `<label class="fld span2"><span>Pilihan jawaban (satu per baris)</span><textarea class="input qe-opts" rows="4">${esc(q.options.join('\n'))}</textarea></label>` : ''}
+      </div><button class="btn sm ghost" type="button" data-qe-del="${i}">Hapus pertanyaan</button></div>`).join('') : '<p class="kpi-desc">Belum ada pertanyaan tambahan.</p>';
+    $$('.qe-type', m).forEach(s => s.onchange = () => { sync(); draw(); });
+    $$('[data-qe-del]', m).forEach(b => b.onclick = () => { sync(); Q.splice(+b.dataset.qeDel, 1); draw(); });
+  };
+  $('#qe-add', m).onclick = () => { sync(); Q.push({ label: '', type: 'text', options: [], required: false }); draw(); $$('.qe-label', m).at(-1)?.focus(); };
+  draw();
 }
 
 // =====================================================================

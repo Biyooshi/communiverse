@@ -506,3 +506,30 @@ p, .lead, .section-desc, .kpi-desc, .card-sub, .tt-sub, .tt-cov, .tt-none, .info
 .cbar-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
 .cbar .meter-row > span:last-child { flex: none; }
 .quote { font-size: 13px; color: var(--ink-2); padding: 8px 10px; border-left: 3px solid var(--brand-soft); margin-top: 6px; }
+
+/* checklist: event details + PIC per item */
+.ck-row { flex-wrap: wrap; padding: 2px 0; }
+.ck-pic { width: 140px; flex: none; padding: 5px 8px; font-size: 12px; }
+.ck-row.det { gap: 10px; padding: 6px 0; }
+.det-ico { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--line-2); display: grid; place-items: center; flex: none; color: #fff; }
+.det-ico.on { background: var(--good); border-color: var(--good); }
+.det-ico .i { width: 13px; height: 13px; }
+.det-l { font-size: 13px; flex: 1 1 160px; min-width: 0; }
+.det-in { flex: 1 1 220px; min-width: 0; padding: 6px 10px; font-size: 13px; }
+.det-v { font-size: 13px; font-weight: 700; flex: none; }
+.ck-row.det.done .det-l { color: var(--muted); }
+.form-link { display: flex; gap: 6px; align-items: center; }
+.form-link .input { flex: 1 1 auto; min-width: 0; font-size: 12px; }
+/* contributors: one column per role */
+.cb-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1100px) { .cb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .cb-grid { grid-template-columns: 1fr; } }
+.cb-col { border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cb-head { display: flex; justify-content: space-between; font-weight: 800; font-size: 13px; }
+.cb-person { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+.cb-person .grow { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-weight: 700; }
+.cb-person .grow > *, .cb-person .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-add .input { width: 100%; padding: 6px 10px; font-size: 13px; }
+.cb-add .mp-res { position: relative; }
+.qe-row { margin-bottom: 12px; padding: 14px; }
+.qe-reqw .ck-item { padding-top: 8px; }

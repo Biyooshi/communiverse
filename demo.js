@@ -38,6 +38,9 @@
   const ready = () => unlocking || (unlocking = unlockFromSession());
   const hasSession = !!ss.get(SKEY);
 
+  // the registration form lives next to the app on GitHub Pages (form.html?t=<token>)
+  window.CV_FORM_URL = token => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}form.html?t=${token}`;
+
   // the app reads its starting mode from localStorage when it loads
   try { if (!hasSession) localStorage.setItem('cv-mode', 'client'); } catch (e) { }
 
