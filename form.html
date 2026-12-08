@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pendaftaran Event · Communiverse</title>
+  <title>Activity Registration · Communiverse</title>
   <meta name="robots" content="noindex, nofollow">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -59,7 +59,7 @@
     const fail = (t, p) => { root.innerHTML = `<div class="card fw-done"><h2>${esc(t)}</h2><p class="kpi-desc" style="margin-top:8px">${esc(p)}</p></div>`; };
     api().then(({ status, data: f }) => {
       if (status !== 200) return fail('Form not found', 'Periksa kembali link pendaftaran yang kamu terima.');
-      document.title = `Daftar: ${f.name} · Communiverse`;
+      document.title = `Register: ${f.name} · Communiverse`;
       const head = `<div class="fw-head"><div style="font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;opacity:.85">Registration form</div><h1>${esc(f.name)}</h1>
         <div class="meta">${[f.date && tgl(f.date), f.time, f.format, f.location, f.segment && f.segment !== 'Semua segmen' && `Segment ${f.segment}`].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>${f.description ? `<p>${esc(f.description)}</p>` : ''}</div>`;
       if (!f.open) { root.innerHTML = head + '<div class="card fw-done"><h2>Registration closed</h2><p class="kpi-desc" style="margin-top:8px">Terima kasih atas minatmu. Pantau info event berikutnya di grup Communiverse.</p></div>'; return; }

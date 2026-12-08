@@ -76,7 +76,7 @@
     return r.ok ? r : json({ error: 'Tidak tersedia di tampilan Client.' }, 403);
   };
 
-  // ---- demo chrome: badge + "Masuk Admin" button, and a password-only login screen ----
+  // ---- demo chrome: badge + "Admin login" button, and a password-only login screen ----
   const style = document.createElement('style');
   style.textContent = `html:not(.demo-admin) #logout-btn{display:none!important}
     .demo-pill,.demo-login{white-space:nowrap}
@@ -88,17 +88,17 @@
     document.documentElement.classList.add('demo-admin');
     bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Mode Admin demo: data asli. Event, checklist, pendaftar, dan kontributor yang dibuat di demo hanya tersimpan di browser ini. Tutup tab atau Logout untuk keluar.">Demo v1 · Admin</span>');
   } else {
-    bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Tampilan Client: nama dan kontak member dianonimkan. Event yang dibuat di demo hanya tersimpan di browser ini.">Demo v1 · Client</span><button class="btn demo-login" id="demo-login" type="button">Masuk Admin</button>');
+    bar?.insertAdjacentHTML('afterbegin', '<span class="chip warn demo-pill" title="Tampilan Client: nama dan kontak member dianonimkan. Event yang dibuat di demo hanya tersimpan di browser ini.">Demo v1 · Client</span><button class="btn demo-login" id="demo-login" type="button">Admin login</button>');
     document.getElementById('demo-login')?.addEventListener('click', () => {
       if (typeof window.showAuth !== 'function') return;
       window.showAuth({});
       const f = document.getElementById('auth-form'); if (!f) return;
       const user = f.querySelector('input[name=username]');
       if (user) { user.value = 'admin'; user.closest('label').style.display = 'none'; }
-      f.querySelector('h1').textContent = 'Masuk sebagai Admin';
+      f.querySelector('h1').textContent = 'Log in as Admin';
       f.querySelector('.lead').textContent = 'Masukkan kata sandi Admin demo. Data member dibuka di browser ini saja dan tetap hanya-baca.';
       f.querySelector('input[name=password]')?.focus();
-      f.querySelector('button[type=submit]').insertAdjacentHTML('afterend', '<button class="btn ghost demo-back" type="button">Kembali ke tampilan Client</button>');
+      f.querySelector('button[type=submit]').insertAdjacentHTML('afterend', '<button class="btn ghost demo-back" type="button">Back to Client view</button>');
       f.querySelector('.demo-back').onclick = () => { document.querySelectorAll('.auth-wrap').forEach(x => x.remove()); document.body.classList.remove('auth-mode'); };
     });
   }

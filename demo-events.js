@@ -125,12 +125,12 @@
     if (dup.length) facts.push('Perusahaan dengan lebih dari satu pendaftar: ' + dup.map(([c, k]) => `${c} (${k})`).join(', ') + '.');
     facts.push(`Status review: ${dec.approved || 0} disetujui, ${dec.pending || 0} menunggu, ${dec.declined || 0} ditolak.`);
     const bd = (title, c) => ({ title, items: c.slice(0, 8).map(([label, k]) => ({ label, n: k })) });
-    const breakdowns = [bd('Status keanggotaan', [['Member KULA', mem.length], ['Non-member / belum tertaut', n - mem.length]])];
-    if (seg.length) breakdowns.push(bd('Segmen (member)', seg));
-    if (tier.length) breakdowns.push(bd('Tier saat ini (member)', tier));
-    if (origin.length) breakdowns.push(bd('Asal daerah', origin));
-    if (heard.length) breakdowns.push(bd('Tahu event dari', heard));
-    if (company.length) breakdowns.push(bd('Perusahaan', company));
+    const breakdowns = [bd('Membership', [['Member KULA', mem.length], ['Non-member / not linked', n - mem.length]])];
+    if (seg.length) breakdowns.push(bd('Segment (members)', seg));
+    if (tier.length) breakdowns.push(bd('Current tier (members)', tier));
+    if (origin.length) breakdowns.push(bd('Home region', origin));
+    if (heard.length) breakdowns.push(bd('Heard about it from', heard));
+    if (company.length) breakdowns.push(bd('Company', company));
     const keys = [...new Set(regs.flatMap(r => Object.keys(r.answers || {})))], questions = [];
     for (const k of keys) {
       const vals = regs.map(r => r.answers?.[k]).filter(Boolean);
