@@ -2294,6 +2294,7 @@ async function pageConversations(view, arg) {
   const t = T();
   const gColor = { General: t.brand, HR: t.seg.HR, Marketers: t.tier[2], Entrepreneur: t.seg['Business Owner'] };
   const share = (list, w) => { const tot = list.reduce((a, x) => a + x.count, 0) || 1; return (list.find(x => x.word === w)?.count || 0) / tot; };
+  let askAI = () => {};  // set by the Ask AI section; the "Ask AI about this" buttons use it
   const summary = box => {
     const draw = () => {
       const src = CONV.range === 'recent' ? c.topics_recent : c.topics_all;
@@ -2319,7 +2320,7 @@ async function pageConversations(view, arg) {
       <div class="grid g2">${c.groups.map(g => { const l = recs.filter(r => r.g === g); return `<div class="card"><div class="card-title" style="margin-bottom:8px">${GROUP_LABEL[g]} group</div>${l.length ? l.map(r => `<div class="mrow" style="cursor:default;align-items:flex-start"><span class="kpi-ico" style="${r.rising ? 'background:var(--good-soft);color:var(--good)' : ''}">${icon(r.rising ? 'trend' : 'chat')}</span><div class="grow">
         <div style="font-weight:700">Angkat tema "${esc(r.word)}"</div><div class="kpi-desc">${r.count} penyebutan sejak ${tgl(c.recent_from)}${r.rising ? ` · <b>rising</b>${r.lift ? ` (${r.lift.toFixed(1)}× porsi biasanya)` : ''}` : ''}. Cocok untuk sesi diskusi WAG atau activity segmen ${esc(GROUP_LABEL[g])}.</div>
         <button class="btn sm ghost" type="button" data-ask="${esc(`Rangkum apa yang kemungkinan dibahas komunitas soal "${r.word}" di grup ${GROUP_LABEL[g]}, cek tren terbarunya di internet, lalu usulkan 3 ide activity KULA tentang tema ini.`)}" style="margin-top:6px">Ask AI about this</button></div></div>`).join('') : '<div class="kpi-desc">Belum cukup percakapan 90 hari terakhir untuk usulan.</div>'}</div>`; }).join('')}</div>`;
-    $$('[data-ask]', box).forEach(b => b.onclick = () => { CONV.pending = b.dataset.ask; location.hash = '#/conversations/ask'; });
+    $$('[data-ask]', box).forEach(b => b.onclick = () => { $('#tp-ask').scrollIntoView({ behavior: 'smooth' }); askAI(b.dataset.ask); });
   };
   const ask = box => {
     box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Tanya apa saja tentang topik komunitas. AI mencocokkan data agregat Communiverse (kata kunci, volume, segmen, tier, activity) dengan informasi terbaru dari internet. Nama, kontak, dan isi pesan member tidak pernah dikirim ke AI.')}
@@ -2348,7 +2349,7 @@ async function pageConversations(view, arg) {
     $('#ai-q', box).onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(e.target.value); } };
     $$('[data-q]', box).forEach(b => b.onclick = () => send(b.dataset.q));
     draw();
-    if (CONV.pending) { const q = CONV.pending; CONV.pending = null; send(q); }
+    askAI = send;
   };
   const activity = box => {
     const months = c.months, total = Object.values(c.volume).reduce((a, v) => a + v.reduce((x, y) => x + y, 0), 0), team = c.team_volume.reduce((a, b) => a + b, 0);
@@ -2364,12 +2365,15 @@ async function pageConversations(view, arg) {
     mountChart($('#c-join'), baseOpt({ tooltip: richTooltip(ps => { const i = (Array.isArray(ps) ? ps[0] : ps).dataIndex; return `<div class="tt"><div class="tt-title">${monthLabel(months[i])}</div><div class="tt-row"><span>Joined</span><b>${c.joins[i]}</b></div><div class="tt-row"><span>Left</span><b>${c.lefts[i]}</b></div></div>`; }, 'axis'),
       xAxis: axisCat(months.map(monthLabel)), yAxis: axisVal(), series: [{ name: 'Joined', type: 'bar', barMaxWidth: 16, itemStyle: { color: t.good, borderRadius: [3, 3, 0, 0] }, data: c.joins }, { name: 'Left', type: 'bar', barMaxWidth: 16, itemStyle: { color: t.bad, borderRadius: [3, 3, 0, 0] }, data: c.lefts }] }));
   };
-  return sectionPage(view, 'conversations', 'Topics', [
-    { id: 'summary', label: 'Topic Summary', icon: 'chat', fn: summary },
-    { id: 'recommendations', label: 'Recommendations', icon: 'spark', fn: recommendations },
-    { id: 'ask', label: 'Ask AI', icon: 'bolt', fn: ask },
-    { id: 'activity', label: 'Chat Activity', icon: 'trend', fn: activity },
-  ], arg);
+  // one page, sections in reading order (owner feedback 9 Dec 2026: tabs made it harder to follow)
+  const sections = [['tp-summary', summary], ['tp-recs', recommendations], ['tp-ask', ask], ['tp-activity', activity]];
+  view.innerHTML = `${pageHead('WhatsApp groups', 'Topics', 'Apa yang dibicarakan member, tema yang bisa diangkat, tanya AI, dan seberapa ramai grupnya.')}
+    ${sections.map(([id]) => `<section class="section" id="${id}" style="scroll-margin-top:76px"></section>`).join('')}`;
+  sections.forEach(([id, fn]) => fn($(`#${id}`)));
+  setCrumbs([['Topics', '#/conversations']]);
+  // old links such as #/conversations/ask jump to that section
+  const old = { recommendations: 'tp-recs', ask: 'tp-ask', activity: 'tp-activity' }[arg];
+  if (old) setTimeout(() => $(`#${old}`)?.scrollIntoView(), 80);
 }
 
 // =====================================================================
@@ -2546,18 +2550,11 @@ const TOURS = {
     ['h:Data Sources for This Profile', 'Where it comes from', 'Sumber tiap informasi dan cara namanya dicocokkan.'],
   ],
   conversations: [
-    ['.sec-tabs', 'Four views', 'Ringkasan topik, usulan tema, tanya AI, dan volume chat.'],
     ['#tp-range', 'Time range', '90 hari terakhir atau sejak grup dibuat.'],
     ['#tp-grid > .card', 'Topics per group', 'Kata yang paling sering muncul di pesan member. Tanda ▲ berarti sedang naik. Ini hitungan kata, bukan rangkuman isi chat.'],
-  ],
-  'conversations/recommendations': [
-    ['.view .g2 > .card', 'Theme ideas', 'Usulan tema activity per grup dari kata yang sedang ramai. Titik awal diskusi tim, bukan keputusan.'],
-  ],
-  'conversations/ask': [
-    ['.chat-card', 'Ask AI', 'Tanya soal data komunitas dengan bahasa biasa. Nama, kontak, dan isi pesan member tidak dikirim ke AI. Kalau kolomnya mati, akun AI belum tersambung.'],
-  ],
-  'conversations/activity': [
-    ['.view .g4', 'Chat volume', 'Jumlah pesan member dan keluar-masuk grup. Pesan akun tim dipisahkan.'],
+    ['#tp-recs', 'Theme ideas', 'Usulan tema activity per grup dari kata yang sedang ramai. Titik awal diskusi tim, bukan keputusan.'],
+    ['#tp-ask .chat-card', 'Ask AI', 'Tanya soal data komunitas dengan bahasa biasa. Nama, kontak, dan isi pesan member tidak dikirim ke AI. Kalau kolomnya mati, akun AI belum tersambung.'],
+    ['#tp-activity .g4', 'Chat volume', 'Jumlah pesan member dan keluar-masuk grup. Pesan akun tim dipisahkan.'],
     ['h:Messages per Month', 'Per group', 'Naik turunnya percakapan tiap grup dari bulan ke bulan.'],
   ],
   events: [
