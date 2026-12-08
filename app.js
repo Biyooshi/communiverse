@@ -392,6 +392,7 @@ async function pageMembersHub(view, arg) {
     { id: 'directory', label: 'Directory', icon: 'users', fn: pageMembers },
     { id: 'tiers', label: 'Tiers & Engagement', icon: 'layers', fn: pageTiers },
     { id: 'segments', label: 'Segments', icon: 'pie', fn: pageSegments },
+    { id: 'shortlist', label: 'Shortlist', icon: 'check', fn: pageShortlist },
   ], arg);
 }
 function parseHash() { const p = location.hash.replace(/^#\/?/, '').split('/'); return { page: p[0] || 'overview', arg: p[1] ? decodeURIComponent(p[1]) : null }; }
@@ -847,6 +848,162 @@ async function pageMembers(view) {
   $('#mf-status').onchange = e => { MF.status = e.target.value; MF.limit = 24; draw(); };
   $('#mf-sort').onchange = e => { MF.sort = e.target.value; draw(); };
   $('#mf-more').onclick = () => { MF.limit += 24; draw(); };
+}
+
+// =====================================================================
+// SHORTLIST: pick people by criteria, e.g. for a focus group (team request 8 Dec 2026)
+// =====================================================================
+// SHORTLIST-LOGIC-START (pure functions, tested in tests/test_shortlist.py)
+const SL_SIZES = [['1-50', '1–50 karyawan', 1, 50], ['51-300', '51–300 karyawan', 51, 300], ['301-1000', '301–1.000 karyawan', 301, 1000],
+  ['1001-2000', '1.001–2.000 karyawan', 1001, 2000], ['2001+', 'lebih dari 2.000 karyawan', 2001, 1e9]];
+// the registration form has had several spellings for the same band ("50-300", "51-300 employees", "> 2000 employees")
+function slSize(text) {
+  const t = String(text || '').replace(/[.,]/g, ''), n = (t.match(/\d+/g) || []).map(Number);
+  if (!n.length) return '';
+  const top = />|lebih|more/i.test(t) ? n[0] + 1 : Math.max(...n);
+  return SL_SIZES.find(s => top >= s[2] && top <= s[3])?.[0] || '';
+}
+const SL_CRITERIA = [
+  { id: 'old', title: 'Long-standing members', desc: 'Daftar di 3 bulan pertama KULA dan masih member', n: 5 },
+  { id: 'new', title: 'New members', desc: 'Daftar dalam beberapa bulan terakhir', n: 5 },
+  { id: 'active', title: 'Active members', desc: 'Paling banyak chat di grup atau rutin ikut activity', n: 5 },
+  { id: 'inactive', title: 'Inactive members', desc: 'Belum pernah chat maupun hadir', n: 5 },
+  { id: 'mid', title: 'Active, mid-size company', desc: 'Member aktif di perusahaan menengah', n: 5 },
+  { id: 'ent', title: 'Active, enterprise', desc: 'Member aktif di perusahaan besar', n: 5 },
+  { id: 'churn', title: 'Recently churned', desc: 'Keluar dalam beberapa bulan terakhir, enterprise didahulukan', n: 10 },
+];
+const SL_DEFAULTS = { window: 3, founding: '2025-07', minEvents: 2, minMessages: 20, midSizes: ['51-300', '301-1000'], entSizes: ['1001-2000', '2001+'], entFlag: true, segment: '' };
+const slMonth = (ym, add) => { const [y, m] = ym.split('-').map(Number), d = new Date(Date.UTC(y, m - 1 + add, 1)); return d.toISOString().slice(0, 7); };
+const slBack = (date, months) => { const [y, m, d] = date.split('-').map(Number), last = new Date(Date.UTC(y, m - months, 0)).getUTCDate(); return new Date(Date.UTC(y, m - 1 - months, Math.min(d, last))).toISOString().slice(0, 10); };
+function slHash(text) { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+
+function slPick(members, o) {
+  const from = slBack(o.asOf, o.window), foundEnd = slMonth(o.founding, 2);
+  const isActive = m => !m.churn && (m.events >= o.minEvents || m.wa >= o.minMessages);
+  const size = m => slSize(m.employees);
+  const isEnt = m => o.entSizes.includes(size(m)) || (o.entFlag && m.enterprise === 'Enterprise / C-level');
+  const isMid = m => o.midSizes.includes(size(m)) && !isEnt(m);
+  const joined = m => (m.join || '').slice(0, 10), left = m => (m.churn || '').slice(0, 10);
+  const busy = (a, b) => b.events - a.events || b.wa - a.wa || b.score - a.score;
+  const RULES = {
+    old: [m => !m.churn && joined(m) && joined(m).slice(0, 7) <= foundEnd, (a, b) => b.score - a.score || joined(a).localeCompare(joined(b))],
+    new: [m => !m.churn && joined(m) > from && joined(m) <= o.asOf, (a, b) => b.score - a.score || joined(b).localeCompare(joined(a))],
+    active: [isActive, (a, b) => b.score - a.score || busy(a, b)],
+    inactive: [m => !m.churn && !m.events && !m.wa && joined(m) <= from, (a, b) => joined(a).localeCompare(joined(b))],
+    mid: [m => isActive(m) && isMid(m), busy],
+    ent: [m => isActive(m) && isEnt(m), (a, b) => (o.entSizes.includes(size(b)) - o.entSizes.includes(size(a))) || busy(a, b)],
+    churn: [m => left(m) && left(m) > from && left(m) <= o.asOf, (a, b) => (isEnt(b) - isEnt(a)) || left(b).localeCompare(left(a))],
+  };
+  const why = {
+    old: m => `Daftar ${joined(m)}`, new: m => `Daftar ${joined(m)}`, active: m => `${m.events} activity, ${m.wa} pesan`,
+    inactive: m => `Belum pernah aktif, daftar ${joined(m)}`, mid: m => `${m.events} activity, ${m.wa} pesan · ${m.employees}`,
+    ent: m => `${m.events} activity, ${m.wa} pesan · ${o.entSizes.includes(size(m)) ? m.employees : 'tanda Enterprise / C-level'}`,
+    churn: m => `Keluar ${left(m)}${isEnt(m) ? ' · enterprise' : ''}`,
+  };
+  const on = SL_CRITERIA.filter(c => !o.off?.includes(c.id));
+  const pools = Object.fromEntries(on.map(c => {
+    const [keep, order] = RULES[c.id];
+    let pool = members.filter(m => !o.excluded?.includes(m.id) && (!o.segment || m.segment === o.segment) && keep(m));
+    pool.sort(o.seed ? (a, b) => slHash(o.seed + a.id) - slHash(o.seed + b.id) : order);
+    if (c.id === 'churn' && o.seed) pool.sort((a, b) => isEnt(b) - isEnt(a));
+    // mix the segments: take one from each in turn, keeping the order inside a segment
+    const bySeg = {}, rank = new Map();
+    pool.forEach(m => { const k = (c.id === 'churn' ? `${isEnt(m)}|` : '') + m.segment; bySeg[k] = (bySeg[k] || 0) + 1; rank.set(m.id, bySeg[k]); });
+    pool.sort((a, b) => (c.id === 'churn' ? isEnt(b) - isEnt(a) : 0) || rank.get(a.id) - rank.get(b.id));
+    return [c.id, pool];
+  }));
+  // nobody appears twice; the criteria with the fewest candidates choose first
+  const taken = new Set(), chosen = {};
+  [...on].sort((a, b) => pools[a.id].length - pools[b.id].length).forEach(c => {
+    const n = Math.max(0, o.counts?.[c.id] ?? c.n);
+    chosen[c.id] = pools[c.id].filter(m => !taken.has(m.id)).slice(0, n);
+    chosen[c.id].forEach(m => taken.add(m.id));
+  });
+  return on.map(c => ({ ...c, want: Math.max(0, o.counts?.[c.id] ?? c.n), available: pools[c.id].length,
+    picks: chosen[c.id].map(m => ({ m, why: why[c.id](m), size: m.employees || '' })) }));
+}
+// SHORTLIST-LOGIC-END
+const SL = { ...SL_DEFAULTS, off: [], counts: {}, excluded: [], seed: '', asOf: '' };
+
+async function pageShortlist(view) {
+  const ms = await members();
+  const contacts = (await api('/api/crm')).contacts || {};
+  // "today", or the end of the month being viewed when an earlier period is picked
+  const newest = ms.map(m => (m.join || '').slice(0, 7)).sort().pop() || '';
+  const monthEnd = newest ? new Date(Date.UTC(+newest.slice(0, 4), +newest.slice(5), 0)).toISOString().slice(0, 10) : '';
+  const today = new Date().toLocaleDateString('sv-SE');
+  const natural = monthEnd && monthEnd < today ? monthEnd : today;
+  const lastChurn = ms.map(m => (m.churn || '').slice(0, 10)).sort().pop() || '';
+  const withSize = ms.filter(m => slSize(m.employees)).length;
+  const sizeBoxes = key => SL_SIZES.map(s => `<label class="chip" style="cursor:pointer"><input type="checkbox" data-size="${key}" value="${s[0]}" ${SL[key].includes(s[0]) ? 'checked' : ''}> ${s[0]}</label>`).join(' ');
+  const num = (key, label, min = 1) => `<label class="fld"><span>${label}</span><input class="input" type="number" min="${min}" data-opt="${key}" value="${SL[key]}"></label>`;
+  view.innerHTML = `
+  ${pageHead('Pick people by criteria', 'Shortlist', 'Susun daftar kandidat, misalnya untuk FGD atau undangan. Atur kriterianya, ganti orang yang tidak cocok, lalu unduh. Satu orang tidak muncul dua kali.')}
+  <div class="card"><div class="card-title">Rules</div>
+    <div class="grid g4" style="margin-top:12px">
+      <label class="fld"><span>As of date</span><input class="input" type="date" data-opt="asOf" value="${SL.asOf || natural}"></label>
+      ${num('window', '“Recent” means last … months')}
+      ${num('minEvents', 'Active: activities attended, at least')}
+      ${num('minMessages', 'or messages, at least')}
+      <label class="fld"><span>Segment</span><select class="select" data-opt="segment">${['', ...SEGMENTS].map(x => `<option value="${esc(x)}" ${SL.segment === x ? 'selected' : ''}>${x || 'All segments'}</option>`).join('')}</select></label>
+      <label class="fld"><span>KULA started</span><input class="input" type="month" data-opt="founding" value="${SL.founding}"></label>
+    </div>
+    <div style="margin-top:14px"><div class="kpi-desc">Mid-size company (jumlah karyawan)</div><div class="chips" style="margin-top:6px">${sizeBoxes('midSizes')}</div></div>
+    <div style="margin-top:12px"><div class="kpi-desc">Enterprise (jumlah karyawan)</div><div class="chips" style="margin-top:6px">${sizeBoxes('entSizes')} <label class="chip" style="cursor:pointer"><input type="checkbox" data-flag ${SL.entFlag ? 'checked' : ''}> juga yang bertanda Enterprise / C-level</label></div></div>
+  </div>
+  <div style="margin-top:12px">${callout(`Aktivitas dihitung sesuai periode yang dipilih di kanan atas. Churn terakhir tercatat <b>${lastChurn ? tgl(lastChurn) : '—'}</b>. Jumlah karyawan hanya diisi <b>${withSize} dari ${ms.length}</b> member, jadi kriteria ukuran perusahaan bisa kurang.`, 'warn')}</div>
+  <div class="toolbar" style="margin-top:16px">
+    <button class="btn" type="button" id="sl-csv">${icon('upload')} Download CSV</button>
+    <button class="btn ghost" type="button" id="sl-shuffle">Other candidates</button>
+    <button class="btn ghost" type="button" id="sl-reset">Reset</button>
+    <span class="kpi-desc" id="sl-total"></span></div>
+  <div id="sl-out"></div>`;
+  let result = [];
+  const draw = () => {
+    result = slPick(ms, { ...SL, asOf: SL.asOf || natural });
+    $('#sl-total').textContent = `${result.reduce((a, c) => a + c.picks.length, 0)} orang terpilih${SL.excluded.length ? ` · ${SL.excluded.length} diganti` : ''}`;
+    $('#sl-out').innerHTML = SL_CRITERIA.map(def => {
+      const c = result.find(x => x.id === def.id), on = !!c;
+      const head = `<div class="card-head"><div><div class="card-title"><label style="cursor:pointer"><input type="checkbox" data-on="${def.id}" ${on ? 'checked' : ''}> ${def.title}</label></div><div class="card-sub">${def.desc}${on ? ` · ${c.available} orang memenuhi` : ''}</div></div>
+        <label class="kpi-desc">Jumlah <input class="input" type="number" min="0" style="width:76px" data-count="${def.id}" value="${SL.counts[def.id] ?? def.n}"></label></div>`;
+      if (!on) return `<div class="card" style="margin-bottom:14px">${head}</div>`;
+      const short = c.picks.length < c.want ? callout(`Hanya ${c.picks.length} dari ${c.want} yang bisa diisi. Longgarkan aturannya kalau perlu.`, 'warn') : '';
+      const rows = c.picks.map(p => {
+        const k = contacts[p.m.id] || {};
+        return [`<a class="link" href="#/member/${p.m.id}">${esc(p.m.name)}</a>`, esc(p.m.segment), `${esc(p.m.company || '—')}${p.size ? `<div class="kpi-desc">${esc(p.size)}</div>` : ''}`, esc(p.why),
+          `${k.phone ? `<a class="link" href="${waLink(k.phone)}" target="_blank" rel="noopener">${esc(k.phone)}</a>` : '—'}<div class="kpi-desc">${esc(k.email || '')}</div>`,
+          `<button class="btn ghost sm" type="button" data-swap="${p.m.id}">Replace</button>`];
+      });
+      return `<div class="card" style="margin-bottom:14px">${head}${short}${rows.length ? table([{ t: 'Name' }, { t: 'Segment' }, { t: 'Company' }, { t: 'Why' }, { t: 'Contact' }, { t: '' }], rows) : ''}</div>`;
+    }).join('');
+  };
+  draw();
+  view.querySelectorAll('[data-opt]').forEach(el => el.onchange = () => {
+    const k = el.dataset.opt;
+    SL[k] = el.type === 'number' ? Math.max(1, +el.value || SL_DEFAULTS[k]) : el.value || (k === 'founding' ? SL_DEFAULTS.founding : '');
+    draw();
+  });
+  view.querySelectorAll('[data-size]').forEach(el => el.onchange = () => { const k = el.dataset.size; SL[k] = [...view.querySelectorAll(`[data-size="${k}"]:checked`)].map(x => x.value); draw(); });
+  view.querySelector('[data-flag]').onchange = e => { SL.entFlag = e.target.checked; draw(); };
+  $('#sl-out').onchange = e => {
+    const t = e.target;
+    if (t.dataset.on) SL.off = t.checked ? SL.off.filter(x => x !== t.dataset.on) : [...SL.off, t.dataset.on];
+    else if (t.dataset.count) SL.counts[t.dataset.count] = Math.max(0, +t.value || 0);
+    else return;
+    draw();
+  };
+  $('#sl-out').onclick = e => { const b = e.target.closest('[data-swap]'); if (b) { SL.excluded.push(b.dataset.swap); draw(); } };
+  $('#sl-shuffle').onclick = () => { SL.seed = String(Date.now()); draw(); };
+  $('#sl-reset').onclick = () => { Object.assign(SL, SL_DEFAULTS, { midSizes: [...SL_DEFAULTS.midSizes], entSizes: [...SL_DEFAULTS.entSizes], off: [], counts: {}, excluded: [], seed: '', asOf: '' }); pageShortlist(view); };
+  $('#sl-csv').onclick = () => {
+    // a cell that starts with = + - @ would be run as a formula by a spreadsheet
+    const safe = v => /^[=+\-@\t]/.test(String(v ?? '')) ? `'${v}` : v;
+    const rows = [['criteria', 'name', 'nickname', 'segment', 'company', 'company_size', 'role', 'tier', 'activities', 'messages', 'joined', 'left', 'reason', 'phone', 'email']];
+    result.forEach(c => c.picks.forEach(({ m, why, size }) => rows.push([c.title, m.full || m.name, m.nick, m.segment, m.company, size, m.role, m.tier, m.events, m.wa,
+      (m.join || '').slice(0, 10), (m.churn || '').slice(0, 10), why, contacts[m.id]?.phone, contacts[m.id]?.email].map(safe))));
+    downloadCsv(`kula-shortlist-${SL.asOf || natural}.csv`, rows);
+    toast(`${rows.length - 1} rows downloaded`);
+  };
 }
 
 // =====================================================================
