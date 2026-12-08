@@ -565,3 +565,24 @@ p, .lead, .section-desc, .kpi-desc, .card-sub, .tt-sub, .tt-cov, .tt-none, .info
 .chat-input { display: flex; gap: 8px; align-items: flex-end; }
 .chat-input textarea { flex: 1 1 auto; resize: vertical; font-family: inherit; }
 pre.code { background: var(--surface-3); padding: 8px 12px; border-radius: 8px; font-size: 13px; margin: 8px 0; overflow-x: auto; }
+
+/* ---------- guided tour ---------- */
+.tour { position: fixed; inset: 0; z-index: 110; }
+.tour-hole { position: fixed; border: 2px solid var(--brand); border-radius: 12px; box-shadow: 0 0 0 200vmax rgba(10, 9, 18, .66); pointer-events: none; transition: left .22s ease, top .22s ease, width .22s ease, height .22s ease; }
+.tour-card { position: fixed; width: min(340px, calc(100vw - 24px)); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 16px 18px 14px; outline: none; }
+.tour-card.sheet { left: 10px; right: 10px; bottom: 10px; top: auto; width: auto; }
+.tour-count { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.tour-card h3 { margin: 4px 0 6px; font-size: 15.5px; line-height: 1.35; }
+.tour-card p { margin: 0 0 14px; font-size: 13px; color: var(--ink-2); }
+.tour-nav { display: flex; align-items: center; gap: 8px; }
+.tour-nav .grow { flex: 1; }
+.tour-link { border: 0; background: none; padding: 4px 0; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.tour-link:hover { color: var(--ink); text-decoration: underline; }
+.tour-off { display: block; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
+.tour-card [hidden] { display: none; }
+.tour-help { position: relative; }
+.tour-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; min-width: 232px; padding: 6px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow-lg); }
+.tour-menu[hidden] { display: none; }
+.tour-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.tour-menu button:hover, .tour-menu button:focus-visible { background: var(--surface-3); }
+@media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }

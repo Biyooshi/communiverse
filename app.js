@@ -420,6 +420,7 @@ function setCrumbs(parts) {
 async function route() {
   const { page, arg } = parseHash();
   if (REDIRECTS[page]) { location.replace(REDIRECTS[page]); return; }
+  tourClose(false);
   const r = ROUTES.find(x => x.id === page);
   closeDrawer(); POP.classList.remove('show'); popFor = null;
   if (page === 'users' && !can('users')) { location.hash = '#/overview'; return; }
@@ -433,6 +434,7 @@ async function route() {
     const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     scrollTo({ top: 0 });
+    tourAfterRoute();
   } catch (err) {
     view.innerHTML = empty('Page could not be loaded', esc(err.message), 'alert');
     console.error(err);
@@ -2374,6 +2376,7 @@ async function pageConversations(view, arg) {
 // LOGIN & PENGGUNA
 // =====================================================================
 function showAuth(me = {}) {
+  tourClose(false);
   document.body.classList.add('auth-mode');
   const setup = me.setup_required;
   const box = document.createElement('div');
@@ -2485,6 +2488,282 @@ async function drawIntegrations() {
 // ---------- boot ----------
 function applyMode() { $$('#mode-ctrl button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode)); }
 function applyThemeIcon() { const dark = T().dark; $('#theme-btn').innerHTML = icon(dark ? 'sun' : 'moon'); $('#theme-btn').title = dark ? 'Mode terang' : 'Mode gelap'; }
+// =====================================================================
+// GUIDED TOUR (spotlight / coach marks): one short guide for the app and one per page or tab (8 Dec 2026)
+// =====================================================================
+// A step is [target, title, text, only-if]. Target: CSS selector, 'h:Heading' (the section under that heading),
+// a list of selectors (lit together) or null (centred). A step whose target is not on screen is left out.
+const TOURS = {
+  app: [
+    [null, 'Welcome to Communiverse', 'Aplikasi ini merangkum kondisi komunitas KULA by Mekari: seberapa sehat, siapa saja membernya, dan apa yang perlu ditindaklanjuti. Panduan ini singkat, bisa dilewati, dan bisa dibuka lagi kapan saja.'],
+    [['#nav'], 'Side menu', 'Bagian Analytics untuk membaca data, Operations untuk bekerja dengan data, Reference untuk rumus dan catatan.'],
+    ['#menu-btn', 'Menu', 'Tombol ini membuka daftar halaman.'],
+    ['#period', 'Report period', 'Pilih bulan yang ingin dilihat. Oktober 2026 adalah laporan asli; bulan lain dihitung ulang dari data mentah.'],
+    ['#mode-ctrl', 'Team or Client view', 'Client menampilkan aplikasi seperti yang dilihat klien: datanya sama, tetapi alat kerja tim tidak ada. Berguna sebelum presentasi.'],
+    ['.topbar [data-palette]', 'Quick access', 'Cari nama member atau buka daftar penting dari mana saja. Pintasan keyboard: Ctrl+K.'],
+    ['.demo-login', 'Admin login', 'Tampilan yang sedang terbuka menyamarkan nama dan kontak. Login Admin untuk melihat data lengkap.'],
+    ['#tour-btn', 'Guide', 'Lupa fungsi sebuah halaman? Tekan tombol ini untuk memutar panduannya lagi.'],
+  ],
+  overview: [
+    ['.hero', 'Community Health Score', 'Satu angka kondisi komunitas, gabungan empat dimensi. Tombol i menjelaskan cara hitungnya.'],
+    ['h:Activity in', 'This month only', 'Yang terjadi selama bulan terpilih saja, bukan kumulatif.'],
+    ['h:Four Health Dimensions', 'Four dimensions', 'Partisipasi, interaksi, retensi, dan kehadiran berulang. Yang paling rendah adalah yang paling perlu dikerjakan.'],
+    ['h:Member Tier Distribution', 'Tiers', 'Member dikelompokkan dari poin aktivitas, dari Passive sampai Champion. Tujuannya menggerakkan mereka naik satu tingkat.'],
+    ['h:Segment Health', 'Segments', 'Perbandingan Marketing, HR, dan Business Owner.'],
+    ['h:Who Left', 'Churn', 'Member yang keluar. Dari profilnya bisa ditelusuri riwayat sebelum pergi.'],
+  ],
+  outlook: [
+    ['h:A Usual Month', 'What is normal', 'Nilai tengah dan kisaran enam bulan terakhir. Pakai sebagai pembanding bulan berjalan. Ini pola, bukan ramalan.'],
+    ['h:Month by Month', 'Month by month', 'Angka di balik kisaran tadi.'],
+    ['h:November', 'Pace so far', 'Bulan berjalan dibandingkan jumlah hari yang sama di bulan-bulan sebelumnya.'],
+    ['h:Already on the Calendar', 'Coming activities', 'Pendaftaran yang sudah masuk untuk activity berikutnya.'],
+    ['h:Where to Act', 'Where to act', 'Kelompok member yang paling mudah digerakkan sekarang.'],
+  ],
+  members: [
+    ['.sec-tabs', 'Four views', 'Directory untuk mencari orang, Tiers untuk keaktifan, Segments untuk perbandingan, Shortlist untuk menyusun daftar kandidat.'],
+    ['h:Member Composition', 'Composition', 'Siapa member KULA dari berbagai sisi. Klik batang grafik untuk melihat nama-namanya.'],
+    [['#list-sec .toolbar'], 'Find a member', 'Cari nama atau perusahaan, lalu saring menurut segmen, tier, dan status.'],
+    ['#mf-list > *', 'Member card', 'Klik kartu untuk membuka profil lengkap: aktivitas, perjalanan, dan sumber datanya.'],
+  ],
+  'members/tiers': [
+    ['h:Tier System', 'How points work', '1 poin per pesan WhatsApp, 20 per activity yang dihadiri, 20 per peran kontributor.'],
+    ['h:Ready for Contributor', 'Ready to move up', 'Member Engaged yang paling dekat ke Contributor. Ajak jadi pembicara, MC, atau host.'],
+    ['h:Ready for Engaged', 'One step away', 'Observer yang cukup hadir sekali untuk naik tingkat.'],
+  ],
+  'members/segments': [
+    ['h:Engagement by Segment', 'Compare segments', 'Persentase keterlibatan dihitung dari member aktif di masing-masing segmen.'],
+    ['#seg-ind', 'The people behind a number', 'Pilih indikator untuk melihat siapa saja yang membentuk angkanya.'],
+  ],
+  'members/shortlist': [
+    ['.view .card', 'Set the rules', 'Tentukan tanggal acuan, arti "aktif", ukuran perusahaan, dan segmen. Daftar di bawah langsung berubah.'],
+    ['#sl-out > .card', 'Candidates per criterion', 'Matikan kriteria yang tidak perlu atau ubah jumlahnya. Replace mengganti satu orang dengan kandidat berikutnya.'],
+    [['#sl-csv', '#sl-shuffle', '#sl-reset'], 'Download', 'Unduh CSV setelah susunannya pas. Pilihan hilang kalau halaman dimuat ulang. Other candidates memberi susunan lain.'],
+  ],
+  member: [
+    ['.hero-profile', 'Member profile', 'Identitas, segmen, tier, dan status member ini.'],
+    ['h:Points', 'Points and activity', 'Dari mana skornya: pesan, kehadiran, dan peran kontributor.'],
+    ['.view .g-side', 'Member journey', 'Urutan kejadian sejak mendaftar. Baca ini sebelum menghubungi orangnya.'],
+    ['h:Data Sources for This Profile', 'Where it comes from', 'Sumber tiap informasi dan cara namanya dicocokkan.'],
+  ],
+  conversations: [
+    ['.sec-tabs', 'Four views', 'Ringkasan topik, usulan tema, tanya AI, dan volume chat.'],
+    ['#tp-range', 'Time range', '90 hari terakhir atau sejak grup dibuat.'],
+    ['#tp-grid > .card', 'Topics per group', 'Kata yang paling sering muncul di pesan member. Tanda ▲ berarti sedang naik. Ini hitungan kata, bukan rangkuman isi chat.'],
+  ],
+  'conversations/recommendations': [
+    ['.view .g2 > .card', 'Theme ideas', 'Usulan tema activity per grup dari kata yang sedang ramai. Titik awal diskusi tim, bukan keputusan.'],
+  ],
+  'conversations/ask': [
+    ['.chat-card', 'Ask AI', 'Tanya soal data komunitas dengan bahasa biasa. Nama, kontak, dan isi pesan member tidak dikirim ke AI. Kalau kolomnya mati, akun AI belum tersambung.'],
+  ],
+  'conversations/activity': [
+    ['.view .g4', 'Chat volume', 'Jumlah pesan member dan keluar-masuk grup. Pesan akun tim dipisahkan.'],
+    ['h:Messages per Month', 'Per group', 'Naik turunnya percakapan tiap grup dari bulan ke bulan.'],
+  ],
+  events: [
+    ['h:Activities Managed in the App', 'Run an activity here', 'Buat activity baru di sini: checklist persiapan, formulir pendaftaran, persetujuan peserta, dan kontributor.'],
+    ['h:Registrants vs Attendance', 'Turnout', 'Berapa yang mendaftar dan berapa yang benar-benar datang.'],
+    ['h:Participant Feedback', 'Feedback', 'Rata-rata penilaian peserta, skala 1 sampai 5.'],
+    ['h:All Activities', 'History', 'Semua activity. Klik kartu untuk daftar pesertanya.'],
+  ],
+  event: [
+    ['.view .g4', 'Result', 'Pendaftar, kehadiran, dan penilaian activity ini.'],
+    ['h:Contributors', 'Contributors', 'Catat siapa yang jadi MC, speaker, atau moderator. Setiap peran menambah 20 poin.'],
+    ['h:Participant List', 'Participants', 'Daftar dari sheet Master Event. Nama yang cocok dengan member bisa diklik.'],
+  ],
+  ev: [
+    ['.view .page-head', 'Activity workspace', 'Satu tempat untuk menyiapkan dan menjalankan activity ini.'],
+    ['.view .g-side', 'Checklist', 'Daftar persiapan. Centang yang sudah selesai agar tim tahu sisa pekerjaannya.'],
+    ['h:Registrants', 'Approve or decline', 'Klik baris pendaftar untuk melihat profil dan riwayatnya sebelum memutuskan.'],
+    ['h:Contributors', 'Contributors', 'Peran yang dicatat di sini menambah poin member.'],
+    ['h:Registration Insights', 'Who signed up', 'Ringkasan latar belakang pendaftar.'],
+  ],
+  actions: [
+    ['.sec-tabs', 'Your work queue', 'Member Engagement, calon member, tindak lanjut activity, pengecekan data, dan broadcast.'],
+    ['.sec-tabs.sub', 'Three groups', 'Yang belum aktif, yang hampir naik tier, dan yang sudah keluar.'],
+    ['#eng-body .toolbar', 'Filter and export', 'Saring menurut segmen, status, atau PIC, lalu unduh CSV bila perlu.'],
+    ['#eng-body table tbody tr', 'Record the follow-up', 'Pilih status, PIC, dan catatan per orang agar tidak ada yang dihubungi dua kali.', () => can('followup')],
+  ],
+  'actions/leads': [
+    ['.view .section-head', 'Not yet members', 'Orang yang pernah mendaftar activity tetapi belum tercatat sebagai member. Calon undangan bergabung.'],
+    ['.view .toolbar', 'Filter and export', 'Cari, saring menurut status atau PIC, lalu unduh CSV.'],
+  ],
+  'actions/activity': [
+    ['.view .section-head', 'After an activity', 'Pendaftar yang menunggu keputusan dan peserta yang disetujui tetapi tidak datang.'],
+  ],
+  'actions/checks': [
+    ['.view .section-head', 'Keep the numbers right', 'Data yang perlu dipastikan tim, misalnya kemungkinan keluar yang belum tercatat.'],
+  ],
+  'actions/broadcast': [
+    ['.view .g-side', 'Prepare a message', 'Pilih penerima, tulis pesan dengan sapaan nama, lalu kirim satu per satu lewat WhatsApp atau unduh CSV. Aplikasi tidak mengirim massal sendiri.'],
+  ],
+  data: [
+    ['.sec-tabs', 'Data and quality', 'Living Documents untuk mengambil data terbaru, Data Quality untuk memeriksa kebenarannya.'],
+    ['#ld-sync', 'Sync now', 'Mengambil versi terbaru Google Sheet lalu menunjukkan bedanya. Data baru masuk hanya setelah kamu menyetujuinya.'],
+    ['.view .section-head', 'Living documents', 'Sheet registrasi dan Master Event yang diperbarui tim KULA.'],
+  ],
+  'data/quality': [
+    ['h:Validation Against', 'Does it match?', 'Hitungan aplikasi dibandingkan angka laporan resmi.'],
+    ['h:Name Matching', 'Name matching', 'Nama di WhatsApp yang belum atau salah tertaut ke member.'],
+    ['h:Import New Data', 'Import', 'Masukkan export baru. Perubahan tercatat di Audit Trail.', () => can('import')],
+  ],
+  users: [
+    ['.view .g-side', 'Accounts', 'Tambah akun, atur peran, reset password, atau nonaktifkan.'],
+    ['#integrations', 'Integrations', 'Sambungan ke layanan luar, seperti AI dan email.'],
+  ],
+  method: [
+    ['.view .page-head', 'How to read this page', 'Penjelasan di balik angka dan catatan tentang batas datanya. Buka halaman ini kalau ada yang menanyakan asal angka.'],
+    ['h:1. Community Health Score', 'The formula', 'Rumus skor kesehatan dan arti tiap dimensinya.'],
+    ['h:4. Data Limitations', 'Limits', 'Hal yang belum bisa dijawab data. Sampaikan bersama angkanya.'],
+  ],
+};
+const TOUR = { id: null, steps: [], i: 0, auto: false, el: null, back: null, timer: 0 };
+const tourKey = () => `cv-tour:${S.user?.username || 'guest'}`;
+function tourPrefs() { try { return { auto: true, seen: {}, ...JSON.parse(store.get(tourKey(), '{}') || '{}') }; } catch (e) { return { auto: true, seen: {} }; } }
+const tourSave = p => store.set(tourKey(), JSON.stringify(p));
+function tourPage() {
+  const { page, arg } = parseHash();
+  if (['member', 'event', 'ev'].includes(page)) return page;
+  return arg && TOURS[`${page}/${arg}`] ? `${page}/${arg}` : page;
+}
+const tourShown = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden' && r.right > 0 && r.left < innerWidth; };
+function tourTargets(target) {
+  if (!target) return [];
+  if (Array.isArray(target)) return target.map(t => tourTargets(t)[0]).filter(Boolean);
+  if (target.startsWith('h:')) {
+    const h = $$('#view h1, #view h2').find(x => x.textContent.trim().startsWith(target.slice(2)));
+    const box = h && (h.closest('section') || h.closest('.section-head'));
+    return box && tourShown(box) ? [box] : [];
+  }
+  const el = $$(target).find(tourShown);
+  return el ? [el] : [];
+}
+const tourSteps = id => (TOURS[id] || []).filter(([target, , , only]) => (!only || only()) && (!target || tourTargets(target).length));
+
+function tourStart(id, { auto = false, then = null } = {}) {
+  tourClose(false);
+  const menu = $('.tour-menu'); if (menu) { menu.hidden = true; $('#tour-btn').setAttribute('aria-expanded', 'false'); }
+  const steps = tourSteps(id);
+  if (!steps.length) { if (then) then(); else if (!auto) toast('No guide for this page'); return; }
+  const el = document.createElement('div');
+  el.className = 'tour';
+  el.innerHTML = `<div class="tour-hole"></div><div class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" tabindex="-1">
+    <div class="tour-count num"></div><h3 id="tour-title"></h3><p id="tour-text"></p>
+    <div class="tour-nav"><button class="tour-link" type="button" data-t="skip">Skip</button><span class="grow"></span>
+      <button class="btn ghost sm" type="button" data-t="back">Back</button><button class="btn sm" type="button" data-t="next">Next</button></div>
+    ${auto ? '<button class="tour-link tour-off" type="button" data-t="off">Don’t show guides automatically</button>' : ''}</div>`;
+  document.body.appendChild(el);
+  Object.assign(TOUR, { id, steps, i: 0, auto, el, then, back: document.activeElement });
+  el.onclick = e => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    const t = b.dataset.t;
+    if (t === 'next') tourMove(1);
+    else if (t === 'back') tourMove(-1);
+    else { if (t === 'off') tourSave({ ...tourPrefs(), auto: false }); TOUR.then = null; tourClose(true); }
+  };
+  el.addEventListener('wheel', e => e.preventDefault(), { passive: false });
+  el.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  tourShow();
+}
+function tourMove(d) {
+  if (TOUR.i + d >= TOUR.steps.length) { tourClose(true); return; }
+  TOUR.i = Math.max(0, TOUR.i + d);
+  tourShow();
+}
+function tourShow() {
+  const [target, title, text] = TOUR.steps[TOUR.i], el = TOUR.el, last = TOUR.i === TOUR.steps.length - 1;
+  $('.tour-count', el).textContent = `${TOUR.i + 1} of ${TOUR.steps.length}`;
+  $('#tour-title', el).textContent = title;
+  $('#tour-text', el).textContent = text;
+  $('[data-t="back"]', el).hidden = TOUR.i === 0;
+  $('[data-t="next"]', el).textContent = last ? 'Done' : 'Next';
+  $('[data-t="skip"]', el).hidden = last;
+  const first = tourTargets(target)[0];
+  if (first && !first.closest('.sidebar, .topbar')) scrollTo({ top: first.getBoundingClientRect().top + scrollY - 84, behavior: 'instant' });
+  tourPlace();
+  clearTimeout(TOUR.timer); TOUR.timer = setTimeout(tourPlace, 350);  // charts may still be growing
+  $('[data-t="next"]', el).focus({ preventScroll: true });
+}
+function tourPlace() {
+  if (!TOUR.el) return;
+  const hole = $('.tour-hole', TOUR.el), card = $('.tour-card', TOUR.el);
+  const found = tourTargets(TOUR.steps[TOUR.i][0]).map(x => x.getBoundingClientRect());
+  const narrow = innerWidth <= 640, W = innerWidth, H = innerHeight, gap = 14, pad = 6;
+  card.classList.toggle('sheet', narrow);
+  card.style.left = card.style.top = card.style.transform = '';
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  if (!found.length) {  // centred step: everything dimmed
+    Object.assign(hole.style, { left: `${W / 2}px`, top: `${H / 2}px`, width: '0px', height: '0px', borderWidth: '0px' });
+    if (!narrow) Object.assign(card.style, { left: `${(W - cw) / 2}px`, top: `${(H - ch) / 2}px` });
+    return;
+  }
+  const left = Math.max(4, Math.min(...found.map(r => r.left)) - pad), top = Math.max(4, Math.min(...found.map(r => r.top)) - pad);
+  const right = Math.min(W - 4, Math.max(...found.map(r => r.right)) + pad);
+  // a section taller than the screen is lit only partly, so the card still has room
+  const fixed = tourTargets(TOUR.steps[TOUR.i][0])[0].closest('.sidebar, .topbar');  // cannot be scrolled into a better place
+  const limit = narrow ? H - ch - 24 : fixed ? H - 8 : Math.min(H - 8, top + H * .62);
+  const bottom = Math.max(top + 40, Math.min(limit, Math.max(...found.map(r => r.bottom)) + pad));
+  Object.assign(hole.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px`, borderWidth: '2px' });
+  if (narrow) return;
+  const clampX = x => Math.max(12, Math.min(W - cw - 12, x)), clampY = y => Math.max(12, Math.min(H - ch - 12, y));
+  let x, y;
+  if (H - bottom >= ch + gap + 8) { x = clampX(left); y = bottom + gap; }
+  else if (top >= ch + gap + 8) { x = clampX(left); y = top - ch - gap; }
+  else if (W - right >= cw + gap + 8) { x = right + gap; y = clampY(top); }
+  else if (left >= cw + gap + 8) { x = left - cw - gap; y = clampY(top); }
+  else { x = W - cw - 24; y = H - ch - 24; }
+  Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
+}
+function tourClose(done) {
+  if (!TOUR.el) return;
+  const { id, back, then } = TOUR;
+  clearTimeout(TOUR.timer);
+  TOUR.el.remove();
+  Object.assign(TOUR, { el: null, id: null, then: null });
+  const p = tourPrefs(); p.seen[id] = true; tourSave(p);
+  back?.focus?.({ preventScroll: true });
+  if (done) { if (then) then(); else if (id !== 'app') scrollTo({ top: 0 }); }
+}
+// shown by itself the first time: the app introduction, then the guide of each page when it is first opened
+function tourAfterRoute() {
+  const at = location.hash;
+  setTimeout(() => {
+    if (location.hash !== at || TOUR.el || !tourPrefs().auto || $('.drawer.open, .palette-wrap.open, .modal-bd.open, .auth-wrap')) return;
+    const p = tourPrefs(), id = tourPage();
+    const page = () => { if (!tourPrefs().seen[id] && location.hash === at) tourStart(id, { auto: true }); };
+    if (!p.seen.app) tourStart('app', { auto: true, then: page });
+    else page();
+  }, 700);
+}
+function tourInit() {
+  if ($('#tour-btn')) return;
+  $('#theme-btn').insertAdjacentHTML('beforebegin', `<div class="tour-help"><button class="icon-btn" id="tour-btn" type="button" aria-label="Guide" data-tip="Guide: what is on this page" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.4a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2-2.5 3.7"/><path d="M12 17.2v.1"/></svg></button>
+    <div class="tour-menu" role="menu" hidden><button type="button" role="menuitem" data-g="page">Guide for this page</button><button type="button" role="menuitem" data-g="app">App introduction</button><button type="button" role="menuitem" data-g="reset">Show guides automatically again</button></div></div>`);
+  const btn = $('#tour-btn'), menu = $('.tour-menu');
+  const open = on => { menu.hidden = !on; btn.setAttribute('aria-expanded', on); };
+  btn.onclick = e => { e.stopPropagation(); open(menu.hidden); };
+  document.addEventListener('click', e => { if (!e.target.closest('.tour-help')) open(false); });
+  menu.onclick = e => {
+    const g = e.target.closest('[data-g]')?.dataset.g; if (!g) return;
+    open(false);
+    if (g === 'reset') { tourSave({ auto: true, seen: {} }); toast('Guides will show again'); tourAfterRoute(); }
+    else tourStart(g === 'app' ? 'app' : tourPage());
+  };
+  addEventListener('keydown', e => {
+    if (!TOUR.el) { if (e.key === 'Escape') open(false); return; }
+    if (e.key === 'Escape') { TOUR.then = null; tourClose(true); }
+    else if (e.key === 'ArrowRight') tourMove(1);
+    else if (e.key === 'ArrowLeft') tourMove(-1);
+    else if (e.key === 'Tab') {  // focus stays inside the card
+      const f = $$('button:not([hidden])', TOUR.el), i = f.indexOf(document.activeElement);
+      f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+    } else if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); return; }
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+  addEventListener('resize', tourPlace);
+  addEventListener('scroll', tourPlace, { passive: true });
+}
+
 async function boot() {
   const me = await (await fetch('/api/me')).json();
   if (!me.user) { showAuth(me); return; }
@@ -2501,6 +2780,7 @@ async function boot() {
   $('#period').innerHTML = S.meta.periods.map(p => `<option value="${p.id}" ${p.id === S.period ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
   $('#period').onchange = e => { S.period = e.target.value; store.set('cv-period', S.period); resetData(); route(); };
   applyMode(); applyThemeIcon();
+  tourInit();
   addEventListener('hashchange', route);
   route();
 }
