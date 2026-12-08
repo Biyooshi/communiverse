@@ -364,6 +364,7 @@ document.addEventListener('click', () => TIP.classList.remove('show'));
 // ---------- navigation ----------
 const ROUTES = [
   { id: 'overview', label: 'Overview', icon: 'home', group: 'Analytics' },
+  { id: 'outlook', label: 'Outlook', icon: 'spark', group: 'Analytics' },
   { id: 'members', label: 'Members', icon: 'users', group: 'Analytics' },
   { id: 'conversations', label: 'Topics', icon: 'chat', group: 'Analytics' },
   { id: 'events', label: 'Activities', icon: 'calendar', group: 'Analytics' },
@@ -428,7 +429,7 @@ async function route() {
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
-    const fn = { overview: pageOverview, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
+    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     scrollTo({ top: 0 });
   } catch (err) {
@@ -467,6 +468,36 @@ const DIM_TEXT = {
   D3: ['Retensi', 'Persentase member yang masih bertahan dari semua yang pernah onboard (tidak churn).'],
   D4: ['Keterlibatan berulang', 'Dari member yang pernah hadir event, persentase yang hadir dua kali atau lebih.'],
 };
+
+// The months ahead, read from the data already held (owner request 8 Dec 2026). Patterns, not predictions.
+async function pageOutlook(view) {
+  const o = await api('/api/outlook');
+  setCrumbs([['Outlook', '#/outlook']]);
+  const num = v => Number(v).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+  const DIR = { up: ['up', 'Naik'], down: ['down', 'Turun'], flat: ['flat', 'Relatif tetap'] };
+  const first = o.months[0].label, last = o.months[o.months.length - 1].label;
+  const now = o.pace[o.pace.length - 1], past = o.pace.slice(0, -1);
+  const mid = key => { const v = past.map(x => x[key]).sort((a, b) => a - b); return (v[Math.floor((v.length - 1) / 2)] + v[Math.ceil((v.length - 1) / 2)]) / 2; };
+  const op = o.opportunities;
+  view.innerHTML = `
+  ${pageHead('Looking Ahead', 'Outlook', `Gambaran untuk bulan-bulan berikutnya dari data yang sudah ada: ${esc(first)} sampai ${esc(last)}.`)}
+  ${callout('Ini <strong>pola dari bulan-bulan sebelumnya, bukan ramalan</strong>. Pakai sebagai pembanding: kalau bulan berjalan jauh di bawah kisaran, berarti perlu tindakan. Semua bulan di halaman ini dihitung ulang dengan cara yang sama.', 'warn')}
+  <section class="section">${sectionHead('A Usual Month', 'Nilai tengah dan kisaran enam bulan lengkap terakhir. Arah membandingkan rata-rata tiga bulan terakhir dengan tiga bulan sebelumnya.')}
+    <div class="grid g3">${o.baseline.map(b => kpi({ label: b.label, value: num(b.typical), delta: { dir: DIR[b.direction][0], text: DIR[b.direction][1] },
+      desc: `Kisaran ${num(b.low)}–${num(b.high)}. Rata-rata 3 bulan terakhir ${num(b.recent)}, sebelumnya ${num(b.before)}.` })).join('')}</div></section>
+  <section class="section">${sectionHead('Month by Month', '')}
+    ${table([{ t: 'Month' }, { t: 'New members', r: true }, { t: 'Left', r: true }, { t: 'Sent a message', r: true }, { t: 'Messages', r: true }, { t: 'Activities', r: true }, { t: 'Attended', r: true }, { t: 'Health Score', r: true }],
+      o.months.map(m => [esc(m.label), m.new, m.churn, m.talkers, num(m.messages), m.events, m.attendees, num(m.chs)]))}</section>
+  <section class="section">${sectionHead(`${esc(o.partial.label)}: Pace So Far`, `Chat ${o.partial.days} hari pertama dibandingkan ${o.partial.days} hari pertama bulan-bulan sebelumnya (tanpa tim internal).`)}
+    <div class="grid g2">${kpi({ label: `Messages, first ${o.partial.days} days`, value: num(now.messages), desc: `Biasanya sekitar ${num(mid('messages'))}.` })}${kpi({ label: `People who wrote, first ${o.partial.days} days`, value: num(now.senders), desc: `Biasanya sekitar ${num(mid('senders'))}.` })}</div>
+    <div style="margin-top:12px">${table([{ t: 'Month' }, { t: 'Messages', r: true }, { t: 'People', r: true }], o.pace.map(p => [esc(p.label), num(p.messages), p.senders]))}</div></section>
+  <section class="section">${sectionHead('Already on the Calendar', `Pendaftaran di sheet Master Event untuk activity setelah ${esc(last)} (salinan sheet 15 November 2026).`)}
+    ${table([{ t: 'Activity' }, { t: 'Date' }, { t: 'Registrants', r: true }, { t: 'KULA members', r: true }], o.scheduled.map(e => [esc(e.name), tgl(e.date), e.registrants, e.members]))}
+    <p class="kpi-desc" style="margin-top:8px">Registrasi member eligible setelah ${esc(last)}: ${o.registrations.map(r => `${esc(r.label)} ${r.count}`).join(' · ') || 'belum ada'}.</p></section>
+  <section class="section">${sectionHead('Where to Act', `Posisi ${num(op.active)} member aktif di akhir ${esc(last)}.`, admin() ? `<a class="link" href="#/actions">Action Center ${icon('right')}</a>` : '')}
+    <div class="grid g4">${kpi({ label: 'Close to Engaged', value: num(op.to_engaged), desc: 'Observer yang kurang paling banyak 20 poin. Satu kali hadir cukup.' })}${kpi({ label: 'Close to Contributor', value: num(op.to_contributor), desc: 'Engaged yang kurang paling banyak 20 poin.' })}${kpi({ label: 'Attended once', value: num(op.once), desc: 'Calon peserta berulang: undang lagi.' })}${kpi({ label: 'Never took part', value: num(op.never), desc: 'Belum pernah chat maupun hadir.' })}</div></section>
+  <section class="section">${sectionHead('Limits', '')}${callout(`Chat hanya sampai ${now.days} ${esc(o.partial.label.split(' (')[0])}. Daftar churn terakhir tercatat ${esc(o.churn_until || '—')}, jadi bulan sesudahnya belum bisa dinilai. Absensi activity setelah ${esc(last)} belum dihitung.`)}</section>`;
+}
 
 async function pageOverview(view) {
   const o = await api('/api/overview');

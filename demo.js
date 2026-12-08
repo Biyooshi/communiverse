@@ -69,7 +69,7 @@
     if (bundle) {   // unlocked: Admin and Client both read the full data; only Admin may change things
       const p = u.searchParams.get('period') || bundle.default_period;
       // earlier months carry the report pages only; member profiles, actions and data quality show the latest position
-      const d = bundle.data[`${ep}|admin|${p}`] || (/^(member\/|actions$|quality$)/.test(ep) ? bundle.data[`${ep}|admin|${bundle.default_period}`] : null);
+      const d = bundle.data[`${ep}|admin|${p}`] || (/^(member\/|actions$|quality$|outlook$)/.test(ep) ? bundle.data[`${ep}|admin|${bundle.default_period}`] : null);
       return d ? json(window.DemoEvents ? window.DemoEvents.patch(ep, d, { bundle, period: p }) : d) : json({ error: 'Tidak tersedia di demo.' }, 404);
     }
     if (!/^[a-z]+$/.test(ep)) return json({ error: 'Tidak tersedia di tampilan Client.' }, 403);
