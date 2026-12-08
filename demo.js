@@ -60,7 +60,7 @@
     // event management runs in this browser (demo-events.js, localStorage): writable in Admin mode, review-only as Client
     if (window.DemoEvents?.isEventApi(ep)) {
       const m = u.searchParams.get('mode') || 'client';
-      const r = await window.DemoEvents.call(ep, method, opts, { bundle, period: u.searchParams.get('period') || bundle?.default_period, canWrite: !!bundle && m === 'admin', actor: bundle ? 'admin' : 'demo' });
+      const r = await window.DemoEvents.call(ep, method, opts, { bundle, period: bundle?.default_period, canWrite: !!bundle && m === 'admin', actor: bundle ? 'admin' : 'demo' });
       return r ? json(r.body, r.status) : json({ error: 'Tidak tersedia di demo.' }, 404);
     }
     if (method !== 'GET') return json({ error: 'Demo bersifat hanya-baca: perubahan tidak disimpan.' }, 403);
@@ -68,7 +68,8 @@
     const mode = u.searchParams.get('mode') || 'client';
     if (bundle) {   // unlocked: Admin and Client both read the full data; only Admin may change things
       const p = u.searchParams.get('period') || bundle.default_period;
-      const d = bundle.data[`${ep}|admin|${p}`];
+      // earlier months carry the report pages only; member profiles, actions and data quality show the latest position
+      const d = bundle.data[`${ep}|admin|${p}`] || (/^(member\/|actions$|quality$)/.test(ep) ? bundle.data[`${ep}|admin|${bundle.default_period}`] : null);
       return d ? json(window.DemoEvents ? window.DemoEvents.patch(ep, d, { bundle, period: p }) : d) : json({ error: 'Tidak tersedia di demo.' }, 404);
     }
     if (!/^[a-z]+$/.test(ep)) return json({ error: 'Tidak tersedia di tampilan Client.' }, 403);
@@ -79,6 +80,7 @@
   // ---- demo chrome: badge + "Admin login" button, and a password-only login screen ----
   const style = document.createElement('style');
   style.textContent = `html:not(.demo-admin) #logout-btn{display:none!important}
+    a[href="#/users"]{display:none!important}  /* accounts exist only in the server app */
     .demo-pill,.demo-login{white-space:nowrap}
     @media (max-width:760px){.demo-pill{display:none}}
     .demo-back{display:block;width:100%;margin-top:10px;text-align:center}`;

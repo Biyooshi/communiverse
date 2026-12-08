@@ -343,7 +343,8 @@
   // patch existing (frozen) API responses so recorded contributors / attendance show up in scores and profiles
   function patch(ep, data) {
     const db = load();
-    if (ep === 'conversations' && data.topics_recent) return topics(data);
+    if (ep === 'conversations') return data.recent_by_member ? topics(data) : data;
+    if (ctx.period && ctx.bundle && ctx.period !== ctx.bundle.default_period) return data;  // earlier months stay as recorded
     if (!db.contributors.length && !Object.values(db.events).some(e => e.registrants.some(r => r.attended))) return data;
     if (ep === 'members' && data.members) return { ...data, members: data.members.map(m => liveMember(db, m.id) || m) };
     if (ep.startsWith('member/') && data.member) {

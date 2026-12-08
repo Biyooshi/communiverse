@@ -492,10 +492,11 @@ async function pageOverview(view) {
   view.innerHTML = `
   ${pageHead(`Report · ${esc(r.label)}`, 'KULA Community Overview', admin() ? `Kondisi komunitas KULA by Mekari periode ${esc(r.label)}: seberapa sehat, seberapa aktif, dan siapa saja yang perlu diperhatikan. Data dihitung hingga akhir bulan.` : `Kondisi komunitas KULA by Mekari periode ${esc(r.label)} yang dikelola Communiverse: kesehatan komunitas, pertumbuhan member, keterlibatan per segmen, dan performa event.`)}
 
+  ${r.recalculated ? `<div style="margin-bottom:16px">${callout(r.recalculated, 'warn')}</div>` : ''}
   <div class="hero">
     <div><div id="g-chs" style="height:230px"></div></div>
     <div>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="status-chip">${icon('heart')}${esc(c.status)}</span><span class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${delta >= 0 ? '+' : ''}${delta} poin vs ${esc(r.prev_label)}</span></div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="status-chip">${icon('heart')}${esc(c.status)}</span><span class="delta ${delta >= 0 ? 'up' : 'down'}" ${c.prev == null ? 'style="display:none"' : ''}>${delta >= 0 ? '▲' : '▼'} ${delta >= 0 ? '+' : ''}${delta} poin vs ${esc(r.prev_label)}</span></div>
       <h2 style="margin-top:12px;font-size:22px;display:flex;align-items:center;gap:8px">Community Health Score ${info('Community Health Score', IX.chs)}</h2>
       <p class="lead" style="margin-top:6px">Skor 0–100 yang merangkum empat hal: <strong>partisipasi event, interaksi WhatsApp, retensi, dan keterlibatan berulang</strong>. Bulan ini: ${esc(c.desc)}.</p>
       <div class="grid g3" style="margin-top:18px">
@@ -569,7 +570,7 @@ async function pageOverview(view) {
 
   <section class="section">
     ${sectionHead('Data Sources for This Report', '')}
-    ${callout(`<strong>Dari mana angka-angka ini?</strong> Angka kesehatan, tier, dan event diambil dari laporan bulanan KULA (${esc(r.source)}). Daftar churn, kontributor, dan target berasal dari PDF Monthly Meeting Oktober. Profil member berasal dari database registrasi (Google Form, Eligibility = TRUE). Penjelasan lengkap definisi, rumus, dan catatan tim ada di halaman <a class="link" href="#/method">Methodology &amp; Notes</a>.`)}
+    ${r.recalculated ? callout(r.recalculated) : callout(`<strong>Dari mana angka-angka ini?</strong> Angka kesehatan, tier, dan event diambil dari laporan bulanan KULA (${esc(r.source)}). Daftar churn, kontributor, dan target berasal dari PDF Monthly Meeting Oktober. Profil member berasal dari database registrasi (Google Form, Eligibility = TRUE). Penjelasan lengkap definisi, rumus, dan catatan tim ada di halaman <a class="link" href="#/method">Methodology &amp; Notes</a>.`)}
   </section>`;
 
   // CHS gauge
@@ -1941,7 +1942,7 @@ function overviewInfo(r, o, K, ma, regNow, churnNow, tiersTotal, engagedPlus, ms
   const reg = curEv.reduce((s, e) => s + e.reg, 0), att = curEv.reduce((s, e) => s + e.att, 0);
   const segBest = k => [...segs].sort((a, z) => z[k] - a[k])[0];
   const IX = {
-    chs: `Skor gabungan 0–100 dari empat dimensi berbobot. Bulan ini ${b(c.value)} (${c.status}), ${delta >= 0 ? 'naik' : 'turun'} ${b(Math.abs(delta))} poin dari ${c.prev} di ${esc(r.prev_label)}.<br><br>Penyumbang terbesar: ${b(`${top.key} ${DIM_TEXT[top.key][0]}`)} (${top.t.toFixed(1)} poin). Dimensi paling rendah: ${b(`${low.key} ${DIM_TEXT[low.key][0]}`)} di ${low.value}% — menaikkannya 10 poin persen akan menambah skor ${(low.weight * 10).toFixed(1)} poin.`,
+    chs: `Skor gabungan 0–100 dari empat dimensi berbobot. Bulan ini ${b(c.value)} (${c.status}), ${c.prev == null ? 'tanpa pembanding setara dari bulan sebelumnya' : `${delta >= 0 ? 'naik' : 'turun'} ${b(Math.abs(delta))} poin dari ${c.prev} di ${esc(r.prev_label)}`}.<br><br>Penyumbang terbesar: ${b(`${top.key} ${DIM_TEXT[top.key][0]}`)} (${top.t.toFixed(1)} poin). Dimensi paling rendah: ${b(`${low.key} ${DIM_TEXT[low.key][0]}`)} di ${low.value}% — menaikkannya 10 poin persen akan menambah skor ${(low.weight * 10).toFixed(1)} poin.`,
     er: `Persentase member aktif yang ${b('pernah')} aktif di WhatsApp atau event sejak Juli 2025. Saat ini ${b(`${er.num} dari ${er.den}`)} (${er.value}%).<br><br>Sisanya ${b(er.den - er.num)} member (${(100 - er.value).toFixed(1)}%) belum pernah aktif sama sekali — mereka ada di halaman ${b('Action Center')}.`,
     active: `Base member aktif = member yang sudah onboard dikurangi yang churn. Bulan ini ${b(tot.now)}, ${tot.now - tot.prev >= 0 ? 'bertambah' : 'berkurang'} ${b(Math.abs(tot.now - tot.prev))} dari ${tot.prev}.<br><br>Database registrasi mencatat ${b(K.active.length)} member eligible yang belum churn. Selisih ${K.active.length - tot.now} orang adalah pendaftar eligible yang belum tercatat onboard di grup.`,
     ret: `Persentase member yang masih bertahan dari semua yang pernah onboard. Total churn kumulatif ${b(K.churn.length)} orang; bulan ini ${b(ma['Churn']?.value ?? 0)}.<br><br>${churnNow.length ? `Yang keluar bulan ini: ${churnNow.map(m => esc(m.name)).join(', ')}.` : 'Tidak ada yang keluar bulan ini.'}`,
