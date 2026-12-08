@@ -2291,6 +2291,7 @@ const GROUP_LABEL = { General: 'General', HR: 'HR', Marketers: 'Marketing', Entr
 const CONV = { range: 'recent', chat: [] };
 async function pageConversations(view, arg) {
   const c = await api('/api/conversations');
+  const ai = await api('/api/assistant').catch(() => ({}));
   const t = T();
   const gColor = { General: t.brand, HR: t.seg.HR, Marketers: t.tier[2], Entrepreneur: t.seg['Business Owner'] };
   const share = (list, w) => { const tot = list.reduce((a, x) => a + x.count, 0) || 1; return (list.find(x => x.word === w)?.count || 0) / tot; };
@@ -2322,11 +2323,26 @@ async function pageConversations(view, arg) {
         <button class="btn sm ghost" type="button" data-ask="${esc(`Rangkum apa yang kemungkinan dibahas komunitas soal "${r.word}" di grup ${GROUP_LABEL[g]}, cek tren terbarunya di internet, lalu usulkan 3 ide activity KULA tentang tema ini.`)}" style="margin-top:6px">Ask AI about this</button></div></div>`).join('') : '<div class="kpi-desc">Belum cukup percakapan 90 hari terakhir untuk usulan.</div>'}</div>`; }).join('')}</div>`;
     $$('[data-ask]', box).forEach(b => b.onclick = () => { $('#tp-ask').scrollIntoView({ behavior: 'smooth' }); askAI(b.dataset.ask); });
   };
+  const mdText = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^[-*] (.+)$/gm, '• $1').replace(/\n/g, '<br>');
+  const prepared = box => {
+    const P = ai.prepared;
+    box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Pertanyaan yang jawabannya sudah disiapkan dari data agregat komunitas. Tanya bebas tersedia di aplikasi yang berjalan di laptop tim.')}
+      ${callout(`<strong>Preview.</strong> Jawaban dibuat ${tgl(P.made_at)} oleh model ${esc(P.model)} lewat OpenRouter, tanpa pencarian internet. Periksa sebelum dipakai; dengan Claude analisisnya bisa lebih dalam dan memakai informasi terbaru.`, 'warn')}
+      <div class="card chat-card"><div class="chat-log" id="ai-log"><div class="kpi-desc" style="padding:12px">Pilih salah satu pertanyaan di bawah.</div></div>
+        <div class="chat-suggest">${P.items.map((x, i) => `<button class="btn sm ghost" type="button" data-p="${i}">${esc(x.q)}</button>`).join('')}</div></div>`;
+    const show = i => { const x = P.items[i]; $('#ai-log', box).innerHTML = `<div class="msg user">${esc(x.q)}</div><div class="msg assistant">${mdText(x.a)}</div>`; $('#ai-log', box).scrollTop = 0; };
+    $$('[data-p]', box).forEach(b => b.onclick = () => show(+b.dataset.p));
+    show(0);
+    askAI = () => show(0);
+  };
   const ask = box => {
-    box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Tanya apa saja tentang topik komunitas. AI mencocokkan data agregat Communiverse (kata kunci, volume, segmen, tier, activity) dengan informasi terbaru dari internet. Nama, kontak, dan isi pesan member tidak pernah dikirim ke AI.')}
+    // preview provider (no web search) or Claude; without a live assistant, answers prepared beforehand are shown
+    if (ai.preview === undefined && !c.assistant && ai.prepared?.items?.length) { prepared(box); return; }
+    box.innerHTML = `${sectionHead('Ask Communiverse AI', ai.preview ? 'Diskusi singkat soal topik yang berpotensi dikembangkan, dari data agregat Communiverse (kata kunci, volume, segmen, tier, activity). Nama, kontak, dan isi pesan member tidak dikirim ke AI.' : 'Tanya apa saja tentang topik komunitas. AI mencocokkan data agregat Communiverse (kata kunci, volume, segmen, tier, activity) dengan informasi terbaru dari internet. Nama, kontak, dan isi pesan member tidak pernah dikirim ke AI.')}
+      ${ai.preview ? callout(`<strong>${esc(ai.label)}.</strong> Ini contoh cara kerjanya; dengan Claude analisisnya bisa mencari informasi terbaru di internet dan mencantumkan sumber.`, 'warn') : ''}
       ${c.assistant ? '' : callout(`<strong>Akun Claude communiverse.id belum tersambung.</strong> Jalankan <code>ant auth login</code> sekali di laptop server dan login dengan akun communiverse.id${can('users') ? ' (petunjuk di <a class="link" href="#/users">Users › Integrations</a>)' : ''}. Setelah itu muat ulang halaman ini.`, 'warn', 'alert')}
       <div class="card chat-card"><div class="chat-log" id="ai-log"></div>
-        <div class="chat-suggest">${['Rangkum topik utama tiap grup 90 hari terakhir', 'Topik apa yang sedang tren di industri HR Indonesia dan belum banyak dibahas di KULA?', 'Usulkan 5 tema activity bulan depan berdasarkan data dan tren terbaru'].map(q => `<button class="btn sm ghost" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+        <div class="chat-suggest">${(ai.preview ? ['Rangkum topik utama tiap grup 90 hari terakhir', 'Topik mana yang paling potensial dikembangkan jadi activity?', 'Usulkan 5 tema activity bulan depan dari data ini'] : ['Rangkum topik utama tiap grup 90 hari terakhir', 'Topik apa yang sedang tren di industri HR Indonesia dan belum banyak dibahas di KULA?', 'Usulkan 5 tema activity bulan depan berdasarkan data dan tren terbaru']).map(q => `<button class="btn sm ghost" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
         <form class="chat-input" id="ai-form"><textarea class="input" id="ai-q" rows="2" placeholder="Tulis pertanyaan… (Enter untuk kirim, Shift+Enter baris baru)" ${c.assistant ? '' : 'disabled'}></textarea><button class="btn" type="submit" ${c.assistant ? '' : 'disabled'}>Send</button></form></div>`;
     const log = $('#ai-log', box);
     const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^[-*] (.+)$/gm, '• $1').replace(/\n/g, '<br>');
@@ -2337,7 +2353,7 @@ async function pageConversations(view, arg) {
     };
     const send = async q => {
       if (!q.trim() || !c.assistant) return;
-      CONV.chat.push({ role: 'user', text: q.trim() }, { role: 'assistant', text: 'Sedang menganalisis data dan mencari di internet…', pending: true });
+      CONV.chat.push({ role: 'user', text: q.trim() }, { role: 'assistant', text: 'Sedang menganalisis data…', pending: true });
       draw(); $('#ai-q', box).value = '';
       try {
         const r = await api('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: CONV.chat.filter(m => !m.pending).map(m => ({ role: m.role, text: m.text })) }) });

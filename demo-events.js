@@ -404,7 +404,7 @@
     if (ep.startsWith('integrations/') || ep.startsWith('mail/')) return err('Integrasi akun hanya tersedia di aplikasi dengan server.', 403);
     if (ep === 'livedocs') return ok({ last: null, can_sync: false, sources: { members: 'https://docs.google.com/spreadsheets/', activities: 'https://docs.google.com/spreadsheets/' } });
     if (ep.startsWith('livedocs/')) return err('Sync living documents hanya tersedia di aplikasi dengan server.', 403);
-    if (ep === 'assistant') return method === 'GET' ? ok({ enabled: false }) : err('Ask AI hanya tersedia di aplikasi dengan server (butuh kredensial Anthropic).', 503);
+    if (ep === 'assistant') return method === 'GET' ? ok({ enabled: false, prepared: ctx.bundle?.data['assistant|prepared'] || null }) : err('Ask AI hanya tersedia di aplikasi dengan server (butuh kredensial Anthropic).', 503);
     return null;
   }
   window.DemoEvents = {
