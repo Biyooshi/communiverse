@@ -69,7 +69,7 @@ const S = { mode: store.get('cv-mode', 'admin'), period: store.get('cv-period', 
 // Client view — are read-only, except approving/declining event registrants. The server enforces the same rule.
 const admin = () => !window.CV_ANON;  // CV_ANON: public demo without the Admin bundle (anonymized snapshot)
 // what the signed-in role may change (server: auth.CAPS). Previewing the Client view drops to what a client may do.
-const ROLE_LABEL = { owner: 'Owner', developer: 'Developer', community_manager: 'Community Manager', community_officer: 'Community Officer', event_officer: 'Event Officer', client: 'Client', admin: 'Admin', pending: 'Menunggu persetujuan' };
+const ROLE_LABEL = { owner: 'Owner', developer: 'Developer', community_manager: 'Community Manager', community_officer: 'Community Officer', event_officer: 'Event Officer', client: 'Client', admin: 'Community Manager (Admin)', sub_admin: 'Community Manager (Sub-admin)', pending: 'Menunggu persetujuan' };
 const can = cap => (S.mode === 'client' ? ['decide'] : (S.user?.caps || [])).includes(cap);
 const canEdit = () => can('activities');
 
@@ -88,7 +88,8 @@ const cleanNick = (full, nick) => { const n = String(nick || '').trim(); return 
 const fmtName = m => { const full = m?.full || m?.name || ''; const n = cleanNick(full, m?.nick); return n ? `${full} (${n})` : full; };
 function withNames(m) { if (!m || m._named) return m; m.full = m.full || m.name; m.name = fmtName(m); m._named = true; return m; }
 async function members() {
-  if (!admin()) return [];
+  // the roster is only sent to accounts that may open a part showing it
+  if (!admin() || (S.user?.sections && !['overview', 'members', 'events', 'actions'].some(x => S.user.sections.includes(x)))) { S.byId ||= {}; return []; }
   if (!S.members) {
     S.members = (await api('/api/members')).members.map(withNames);
     S.byId = Object.fromEntries(S.members.map(m => [m.id, m]));
@@ -398,6 +399,7 @@ async function sectionPage(view, base, title, sections, arg) {
 async function pageMembersHub(view, arg) {
   return sectionPage(view, 'members', 'Members', [
     { id: 'directory', label: 'Directory', icon: 'users', fn: pageMembers },
+    ...(hasSheets() ? [{ id: 'status', label: 'Status', icon: 'check', fn: pageMemberStatus }] : []),
     { id: 'tiers', label: 'Tiers & Engagement', icon: 'layers', fn: pageTiers },
     { id: 'segments', label: 'Segments', icon: 'pie', fn: pageSegments },
     { id: 'shortlist', label: 'Shortlist', icon: 'check', fn: pageShortlist },
@@ -406,9 +408,9 @@ async function pageMembersHub(view, arg) {
 function parseHash() { const p = location.hash.replace(/^#\/?/, '').split('/'); return { page: p[0] || 'overview', arg: p[1] ? decodeURIComponent(p[1]) : null }; }
 function renderNav(active) {
   let html = '', grp = '';
-  for (const r of ROUTES.filter(r => (r.id !== 'users' || can('users')) && (!window.CV_ANON || PUBLIC_PAGES.includes(r.id)))) {
+  for (const r of ROUTES.filter(r => (r.id !== 'users' || can('users')) && mayOpen(r.id) && (!window.CV_ANON || PUBLIC_PAGES.includes(r.id)))) {
     if (r.group !== grp) { grp = r.group; html += `<div class="nav-group">${grp}</div>`; }
-    const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev' || active === 'sheet') && r.id === 'events');  // section pages share their parent's id
+    const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev' || active === 'sheet' || active === 'types') && r.id === 'events');  // section pages share their parent's id
     const cnt = null;
     html += `<a class="nav-item ${on ? 'active' : ''}" href="#/${r.id}">${icon(r.icon)}<span>${r.label}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`;
   }
@@ -425,8 +427,14 @@ function setCrumbs(parts) {
   $('#crumbs').innerHTML = parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p[0])}</b>` : `<a href="${p[1]}">${esc(p[0])}</a>${icon('right', 'i')}`).join('');
 }
 
+// An account can be limited to some parts of the app (set on the Users page); the server refuses the rest as well
+const SECTION_LABEL = { overview: 'Overview', outlook: 'Outlook', members: 'Members', conversations: 'Topics', events: 'Activities', actions: 'Action Center', data: 'Data & Sources', method: 'Methodology & Notes' };
+const sectionOf = page => page === 'member' ? 'members' : ['event', 'ev', 'sheet', 'types'].includes(page) ? 'events' : page;
+const mayOpen = page => !S.user?.sections || !SECTION_LABEL[sectionOf(page)] || S.user.sections.includes(sectionOf(page));
+
 async function route() {
   const { page, arg } = parseHash();
+  if (!mayOpen(page)) { location.replace('#/' + S.user.sections[0]); return; }
   if (REDIRECTS[page]) { location.replace(REDIRECTS[page]); return; }
   tourClose(false);
   const r = ROUTES.find(x => x.id === page);
@@ -439,7 +447,7 @@ async function route() {
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
-    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
+    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, types: pageEventTypes, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     scrollTo({ top: 0 });
     tourAfterRoute();
@@ -818,7 +826,7 @@ function dimChart(el, ms, d) {
 }
 
 async function pageMembers(view) {
-  const ms = await members();
+  const ms = await members(), MS = hasSheets() ? await memberStatus() : null;
   setCrumbs([['Members', '#/members']]);
   const active = ms.filter(m => !m.churn);
   const tiered = ms.filter(m => m.tier);
@@ -844,6 +852,7 @@ async function pageMembers(view) {
       <select class="select" id="mf-seg">${['', ...SEGMENTS].map(x => `<option value="${x}" ${MF.seg === x ? 'selected' : ''}>${x || 'All segments'}</option>`).join('')}</select>
       <select class="select" id="mf-tier"><option value="">All tiers</option>${TIERS.map(x => `<option ${MF.tier === x ? 'selected' : ''}>${x}</option>`).join('')}<option value="none" ${MF.tier === 'none' ? 'selected' : ''}>Not computed</option></select>
       <select class="select" id="mf-status"><option value="">All statuses</option><option value="active" ${MF.status === 'active' ? 'selected' : ''}>Active</option><option value="churn" ${MF.status === 'churn' ? 'selected' : ''}>Churned</option><option value="contrib" ${MF.status === 'contrib' ? 'selected' : ''}>Contributor</option></select>
+      ${MS?.ready ? `<select class="select" id="mf-crm"><option value="">All member statuses</option>${MS.statuses.map(x => `<option ${MF.crm === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` : ''}
       <select class="select" id="mf-sort"><option value="score">Sort: highest score</option><option value="name" ${MF.sort === 'name' ? 'selected' : ''}>Sort: name A–Z</option><option value="join" ${MF.sort === 'join' ? 'selected' : ''}>Sort: newest</option></select>
     </div>
     <div class="kpi-desc" id="mf-count" style="margin-bottom:12px"></div>
@@ -855,6 +864,7 @@ async function pageMembers(view) {
     const q = MF.q.toLowerCase();
     let l = ms.filter(m => (!MF.seg || m.segment === MF.seg) && (!MF.tier || (MF.tier === 'none' ? !m.tier : m.tier === MF.tier))
       && (!MF.status || (MF.status === 'churn' ? m.churn : MF.status === 'active' ? !m.churn : m.contributor))
+      && (!MF.crm || !MS?.ready || MS.by_member[m.id] === MF.crm)
       && (!q || `${m.name} ${m.company} ${m.role} ${m.nick}`.toLowerCase().includes(q)));
     l.sort(MF.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : MF.sort === 'join' ? (a, b) => (b.join || '').localeCompare(a.join || '') : byScore);
     $('#mf-count').textContent = `Menampilkan ${Math.min(MF.limit, l.length)} dari ${l.length} member`;
@@ -867,6 +877,7 @@ async function pageMembers(view) {
   $('#mf-tier').onchange = e => { MF.tier = e.target.value; MF.limit = 24; draw(); };
   $('#mf-status').onchange = e => { MF.status = e.target.value; MF.limit = 24; draw(); };
   $('#mf-sort').onchange = e => { MF.sort = e.target.value; draw(); };
+  if ($('#mf-crm')) $('#mf-crm').onchange = e => { MF.crm = e.target.value; MF.limit = 24; draw(); };
   $('#mf-more').onclick = () => { MF.limit += 24; draw(); };
 }
 
@@ -1032,7 +1043,7 @@ async function pageShortlist(view) {
 // =====================================================================
 async function pageMember(view, id) {
   await members();
-  const d = await api(`/api/member/${id}`);
+  const d = await api(`/api/member/${id}`), crmStatus = hasSheets() ? (await memberStatus()).by_member[id] : null;
   const m = { ...d.member, ...(S.byId[id] || {}) }, pr = d.progress;
   d.similar.forEach(withNames);
   setCrumbs([['Members', '#/members'], [m.name, '']]);
@@ -1056,7 +1067,7 @@ async function pageMember(view, id) {
   <div class="hero hero-profile" style="margin-top:12px">
     <div style="display:flex;gap:20px;align-items:center;min-width:0">${avatar(m, 'lg')}<div style="min-width:0">
       <div class="eyebrow">Member profile</div><h1>${esc(m.name)}</h1><div class="lead" style="margin-top:4px">${esc(m.role || '—')}${m.company ? ` · ${esc(m.company)}` : ''}${m.nick ? ` · dipanggil <strong>${esc(m.nick)}</strong>` : ''}</div>
-      <div class="chips" style="margin-top:12px">${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? `<span class="chip bad">Churn ${tgl(m.churn)}</span>` : '<span class="chip good">Active</span>'}${m.contributor ? '<span class="chip good">Contributor</span>' : ''}${d.wa_status && d.wa_status.code !== 'di_grup' ? `<span class="chip ${d.wa_status.code === 'keluar_general' ? 'bad' : 'warn'}">${esc(d.wa_status.label)}</span>` : ''}${m.acq && m.acq !== 'Tidak dicatat' ? `<span class="chip">Direkrut dari ${esc(m.acq)}</span>` : ''}</div></div></div>
+      <div class="chips" style="margin-top:12px">${crmStatus ? memberChip(crmStatus) : ''}${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? `<span class="chip bad">Churn ${tgl(m.churn)}</span>` : '<span class="chip good">Active</span>'}${m.contributor ? '<span class="chip good">Contributor</span>' : ''}${d.wa_status && d.wa_status.code !== 'di_grup' ? `<span class="chip ${d.wa_status.code === 'keluar_general' ? 'bad' : 'warn'}">${esc(d.wa_status.label)}</span>` : ''}${m.acq && m.acq !== 'Tidak dicatat' ? `<span class="chip">Direkrut dari ${esc(m.acq)}</span>` : ''}</div></div></div>
     <div class="card">${progress}</div>
   </div>
 
@@ -1292,11 +1303,84 @@ const sheetEvents = () => api('/api/sheet-events', { method: 'GET' });
 const jam = iso => (iso || '').slice(11, 19) || '—';
 const stampHtml = checked => `Spreadsheet terakhir dibaca pukul <b id="sheet-stamp">${jam(checked)}</b>`;
 
+// Membership from the two member sheets: Eligible / Non Eligible, then the Master CRM status
+const memberStatus = () => api('/api/member-status', { method: 'GET' });
+const MEMBER_CLS = { 'Fully Onboarded': 'good', 'General Member': '', Pending: 'warn', Churned: 'bad' };
+const memberChip = s => s ? `<span class="chip ${MEMBER_CLS[s] ?? ''}">${esc(s)}</span>` : '<span class="muted">—</span>';
+const eligibleChip = x => x.eligible === undefined ? '<span class="muted">—</span>' : x.eligible ? '<span class="chip good">Eligible</span>' : `<span class="chip bad">Non Eligible</span><div class="kpi-desc">${esc(x.reason)}</div>`;
+
+async function pageMemberStatus(view) {
+  const ms = await members(), MS = await memberStatus();
+  setCrumbs([['Members', '#/members'], ['Status', '']]);
+  if (!MS.ready) { view.innerHTML = empty('Status belum terbaca', 'Spreadsheet member belum selesai dibaca. Coba lagi sebentar.'); return; }
+  const of = x => ms.filter(m => MS.by_member[m.id] === x), other = Object.values(MS.non_eligible).reduce((a, b) => a + b, 0);
+  const none = ms.filter(m => !MS.by_member[m.id]);
+  const what = { Pending: 'Eligible, proses onboarding belum mulai atau belum selesai.', 'General Member': 'Anggota umum komunitas.', 'Fully Onboarded': 'Onboarding selesai.', Churned: 'Sudah keluar dari komunitas.' };
+  view.innerHTML = `
+  ${pageHead('Membership', 'Member Status', `Langsung dari spreadsheet member: kolom Eligibility, lalu kolom Status di tab Master CRM. ${stampHtml(MS.checked)}.`)}
+  <div class="grid g2">
+    ${kpi({ label: 'Eligible', value: fmt(MS.eligible), ico: 'check', color: 'var(--good)', desc: `Punya status di bawah ini${none.length ? ` · ${none.length} belum ada di Master CRM` : ''}` })}
+    ${kpi({ label: 'Non Eligible', value: fmt(other), ico: 'out', color: 'var(--bad)', desc: Object.entries(MS.non_eligible).map(([k, v]) => `${v} ${k.toLowerCase()}`).join(' · ') })}
+  </div>
+  <section class="section">${sectionHead('Status of Eligible Members', 'Klik angka untuk melihat orangnya.')}
+    <div class="grid g4">${MS.statuses.map(x => kpi({ label: x, value: fmt(of(x).length), pop: pop(x, fmt(of(x).length), what[x], of(x)), ico: 'users', desc: what[x], extra: `<a class="link small" data-group="${group(x, what[x], of(x))}">Lihat daftarnya</a>` })).join('')}</div></section>`;
+}
+
+// Public / private: the team chooses per event; the statistics follow at once
+const KIND_LABEL = { public: 'Public', private: 'Private', '': 'Belum dikategorikan' };
+const KIND_CLS = { public: 'good', private: 'warn', '': '' };
+const hasTypes = () => !window.DemoEvents && !window.CV_ANON;
+const eventTypes = () => api('/api/event-types', { method: 'GET' });
+const kindChip = k => `<span class="chip ${KIND_CLS[k]}">${KIND_LABEL[k]}</span>`;
+const kindSelect = (e, write) => write ? `<select class="select sm" data-kind="${esc(e.key)}" aria-label="Kategori ${esc(e.name)}">${['', 'public', 'private'].map(k => `<option value="${k}" ${e.visibility === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select>` : kindChip(e.visibility);
+const TF = { kind: 'all' };
+
+function typeStats(list) {
+  const sum = (l, k) => l.reduce((a, e) => a + (e[k] || 0), 0), counted = list.filter(e => e.attended !== null);
+  const reg = sum(list, 'registrants'), rows = sum(list, 'rows'), mine = sum(list, 'member_rows'), came = sum(counted, 'attended'), base = sum(counted, 'registrants');
+  const pct = (a, b) => b ? `${Math.round(a / b * 100)}%` : '—';
+  return {
+    'Jumlah event': fmt(list.length), 'Total pendaftar': fmt(reg), 'Rata-rata pendaftar per event': list.length ? fmt(Math.round(reg / list.length)) : '—',
+    'Total hadir': counted.length ? fmt(came) : '—', 'Tingkat kehadiran': pct(came, base), 'Event tanpa data hadir': fmt(list.length - counted.length),
+    'Pendaftar yang member': pct(mine, rows), 'Pendaftar belum member': rows ? fmt(rows - mine) : '—', 'Member unik yang terjangkau': fmt(new Set(list.flatMap(e => e.members)).size),
+  };
+}
+
+function bindKinds(after) {
+  document.querySelectorAll('[data-kind]').forEach(el => el.onchange = async () => {
+    el.disabled = true;
+    try { await api('/api/event-types', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: el.dataset.kind, visibility: el.value }) }); S.cache.clear(); toast('Kategori disimpan'); await after(); }
+    catch (err) { toast(err.message); el.disabled = false; }
+  });
+}
+
+async function pageEventTypes(view) {
+  const d = await eventTypes();
+  setCrumbs([['Activities', '#/events'], ['Public vs Private', '']]);
+  const draw = list => {
+    const of = k => list.filter(e => e.visibility === k), kinds = ['public', 'private', ''], stats = kinds.map(k => typeStats(of(k)));
+    const shown = TF.kind === 'all' ? list : of(TF.kind === 'none' ? '' : TF.kind);
+    view.innerHTML = `
+    ${pageHead('Activities', 'Public vs Private', `${list.length} event. Pilih kategori tiap event di daftar bawah; angka di atas langsung mengikuti.`)}
+    ${callout('<strong>Public</strong>: pendaftaran terbuka untuk siapa saja, termasuk yang belum menjadi member. <strong>Private</strong>: hanya untuk member atau undangan. Kolom "Member" di daftar membantu menentukan.')}
+    <div class="grid g3" style="margin-top:16px">${kinds.map((k, i) => kpi({ label: KIND_LABEL[k], value: fmt(of(k).length), ico: 'calendar', desc: `${stats[i]['Total pendaftar']} pendaftar · kehadiran ${stats[i]['Tingkat kehadiran']}` })).join('')}</div>
+    <section class="section">${sectionHead('Statistics by Category', 'Kehadiran dihitung dari event yang punya data hadir. "Member" dihitung dari baris pendaftaran di spreadsheet atau aplikasi.')}
+      ${table([{ t: 'Metric' }, ...kinds.map(k => ({ t: KIND_LABEL[k], r: true }))], Object.keys(stats[0]).map(m => [m, ...stats.map(x => x[m])]))}</section>
+    <section class="section">${sectionHead('All Events', 'Terbaru di atas.', `<select class="select" id="tf-kind">${[['all', 'Semua kategori'], ['public', 'Public'], ['private', 'Private'], ['none', 'Belum dikategorikan']].map(([v, l]) => `<option value="${v}" ${TF.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
+      ${shown.length ? table([{ t: 'Event' }, { t: 'Date' }, { t: 'Registrants', r: true }, { t: 'Attended', r: true }, { t: 'Member', r: true }, { t: 'Category' }],
+        shown.map(e => [`<b>${esc(e.name)}</b><div class="kpi-desc">${esc(e.source)}</div>`, e.date ? tgl(e.date) : '—', fmt(e.registrants), e.attended === null ? '—' : fmt(e.attended), e.rows ? `${Math.round(e.member_rows / e.rows * 100)}%` : '—', kindSelect(e, d.can_write)]))
+        : empty('Tidak ada event di kategori ini', 'Ubah saringan di atas.')}</section>`;
+    $('#tf-kind').onchange = ev => { TF.kind = ev.target.value; draw(list); };
+    bindKinds(async () => { const y = scrollY; draw((await eventTypes()).events); scrollTo(0, y); });
+  };
+  draw(d.events);
+}
+
 function sheetCard(e) {
   const mine = e.registrants.filter(r => r.id).length, ok = k => e.registrants.filter(r => r[k] === true).length;
-  return `<a class="card" href="#/sheet/${esc(e.gid)}" style="display:block;color:inherit;text-decoration:none"><div class="card-head"><div><div class="card-title">${esc(e.name)}</div><div class="card-sub">${tgl(e.date)}</div></div><span class="chip ${e.upcoming ? 'good' : ''}">${e.upcoming ? 'Upcoming' : 'Held'}</span></div>
+  return `<a class="card" href="#/sheet/${esc(e.gid)}" style="display:block;color:inherit;text-decoration:none"><div class="card-head"><div><div class="card-title">${esc(e.name)}</div><div class="card-sub">${tgl(e.date)}</div></div><div class="chips">${e.kind === undefined ? '' : kindChip(e.kind)}<span class="chip ${e.upcoming ? 'good' : ''}">${e.upcoming ? 'Upcoming' : 'Held'}</span></div></div>
     <div style="font-size:26px;font-weight:800" class="num">${fmt(e.rows)} <small class="muted" style="font-size:13px">pendaftar</small></div>
-    <div class="kpi-desc">${mine} member ${esc(ORG.short)} · ${ok('qualified')} qualified · ${ok('confirmed')} confirmed${e.upcoming ? '' : ` · ${ok('attended')} hadir`}</div></a>`;
+    <div class="kpi-desc">${mine} member ${esc(ORG.short)} · ${e.registrants.some(r => r.eligible !== undefined) ? `${e.registrants.filter(r => r.eligible === false).length} non eligible · ` : ''}${ok('qualified')} qualified · ${ok('confirmed')} confirmed${e.upcoming ? '' : ` · ${ok('attended')} hadir`}</div></a>`;
 }
 
 function sheetSection(SE) {
@@ -1320,29 +1404,38 @@ async function pageSheetEvent(view, gid) {
   await members();
   const SE = hasSheets() ? await sheetEvents() : { events: [] };
   const e = SE.events.find(x => x.gid === gid);
+  const ET = e ? await eventTypes() : null, kind = ET?.events.find(x => x.key === `tab:${gid}`);
   if (!e) { view.innerHTML = empty('Event not found', 'Tab event ini tidak ada lagi di spreadsheet.'); return; }
   setCrumbs([['Activities', '#/events'], [e.name, '']]);
   const n = k => e.registrants.filter(r => r[k] === true).length, mine = e.registrants.filter(r => r.id).length;
   const mark = v => v === true ? '<span class="chip good">Ya</span>' : v === false ? '<span class="muted">Belum</span>' : '<span class="muted">—</span>';
   view.innerHTML = `${pageHead(e.upcoming ? 'Upcoming Event' : 'Event', esc(e.name), `${tgl(e.date)}. ${stampHtml(SE.checked)}.`, can('import') ? `<button class="btn ghost" type="button" id="sheet-now">${icon('upload')} Sync now</button>` : '')}
+    ${kind ? `<div class="toolbar"><span class="kpi-desc">Kategori event</span>${kindSelect(kind, ET.can_write)}</div>` : ''}
     <div class="grid g4">
       ${kpi({ label: 'Registrants', value: fmt(e.rows), ico: 'users', desc: `${mine} cocok dengan member ${esc(ORG.short)}` })}
       ${kpi({ label: 'Qualified', value: fmt(n('qualified')), ico: 'check', color: 'var(--good)', desc: 'Kolom Qualified di sheet' })}
       ${kpi({ label: 'Confirmed', value: fmt(n('confirmed')), ico: 'check', desc: 'Kolom Confirmed Attend' })}
       ${kpi({ label: 'Attended', value: fmt(n('attended')), ico: 'calendar', desc: 'Kolom Attend' })}
     </div>
+    ${e.registrants.every(r => r.eligible === undefined) ? '' : `<section class="section">${sectionHead('Member Status of Registrants', `${e.registrants.filter(r => r.eligible).length} eligible, ${e.registrants.filter(r => r.eligible === false).length} non eligible.`)}
+      <div class="grid g4">${['Pending', 'General Member', 'Fully Onboarded', 'Churned'].map(x => kpi({ label: x, value: fmt(e.registrants.filter(r => r.status === x).length), ico: 'users' })).join('')}</div></section>`}
     <section class="section">${sectionHead('Registrant List', 'Urutan sama dengan spreadsheet.')}
-      ${table([{ t: 'Name' }, { t: 'In member data' }, { t: 'Answer in the form' }, { t: 'Registered' }, { t: 'Qualified' }, { t: 'Confirmed' }, { t: 'Attend' }],
+      ${table([{ t: 'Name' }, { t: 'Eligibility' }, { t: 'Status' }, { t: 'Answer in the form' }, { t: 'Registered' }, { t: 'Qualified' }, { t: 'Confirmed' }, { t: 'Attend' }],
         e.registrants.map(r => [r.id ? `<a class="link" href="#/member/${esc(r.id)}">${esc(r.name || '—')}</a>` : `<b>${esc(r.name || '—')}</b>`,
-          r.id ? '<span class="chip good">Member</span>' : '<span class="chip">Belum</span>', esc(r.answer || '—'), r.submitted ? tgl(r.submitted) : '—', mark(r.qualified), mark(r.confirmed), mark(r.attended)]))}
+          eligibleChip(r), memberChip(r.status), esc(r.answer || '—'), r.submitted ? tgl(r.submitted) : '—', mark(r.qualified), mark(r.confirmed), mark(r.attended)]))}
     </section>`;
   bindSheetNow();
+  bindKinds(async () => {});
 }
 
 async function pageEvents(view) {
   await members();
   const SE = hasSheets() ? await sheetEvents() : null;
-  const sheet = SE ? sheetSection(SE) : '';
+  const ET = hasTypes() ? await eventTypes() : null;
+  if (SE && ET) SE.events.forEach(e => e.kind = ET.events.find(x => x.key === `tab:${e.gid}`)?.visibility || '');
+  const typeCount = k => ET.events.filter(e => e.visibility === k).length;
+  const types = ET ? `<section class="section" style="margin-top:0">${sectionHead('Public and Private', `${typeCount('public')} public, ${typeCount('private')} private, ${typeCount('')} belum dikategorikan.`, `<a class="btn ghost" href="#/types">${icon('layers')} Categorize and compare</a>`)}</section>` : '';
+  const sheet = types + (SE ? sheetSection(SE) : '');
   const ev = await api('/api/events');
   const o = await api('/api/overview');
   const AE = await api('/api/app-events');
@@ -1800,9 +1893,10 @@ async function pageAppEvent(view, id) {
     const drawList = () => {
       const q = AEV.q.trim().toLowerCase();
       const l = R.filter(r => (AEV.tab === 'all' || r.decision === AEV.tab) && (!q || `${r.name} ${r.company} ${r.email} ${r.bg.member?.company || ''}`.toLowerCase().includes(q)));
+      const mship = r => r.membership ? `<div class="chips" style="margin-top:4px">${eligibleChip(r.membership)}${r.membership.status ? memberChip(r.membership.status) : ''}</div>` : '';
       $('#ae-list').innerHTML = l.length ? table([{ t: 'Registrant' }, { t: 'Origin' }, { t: 'Heard from / source' }, { t: 'Tier & points' }, { t: 'Check' }, { t: 'Status' }, { t: 'Attendance' }],
         l.map(r => { const m = r.bg.member; return [
-          `<b>${esc(r.name || m?.name || '—')}</b><div class="kpi-desc">${esc([r.job_role || m?.role, r.company || m?.company].filter(Boolean).join(' · ') || '—')}</div>`,
+          `<b>${esc(r.name || m?.name || '—')}</b><div class="kpi-desc">${esc([r.job_role || m?.role, r.company || m?.company].filter(Boolean).join(' · ') || '—')}</div>${mship(r)}`,
           `${regOrigin(r)}${regPlace(r) ? `<div class="kpi-desc" style="margin-top:4px">${icon('target')} ${esc(regPlace(r))}${r.origin ? '' : ' (data member)'}</div>` : ''}`, `${esc(r.heard_from || '—')}<div class="kpi-desc">${esc(r.source)}</div>`, m ? `${tierChip(m.tier)} <span class="num">${fmt(m.score)}</span>` : '—', regFlagsChip(r),
           `<span class="chip ${DECISION_CLS[r.decision]}">${esc(d.decisions[r.decision])}</span>${decisionButtons(r)}`,
           r.decision !== 'approved' ? '<span class="muted">—</span>' : W ? `<select class="select sm" data-att="${r.reg_id}"><option value="" ${r.attended == null ? 'selected' : ''}>Not set</option><option value="1" ${r.attended === true ? 'selected' : ''}>Attended</option><option value="0" ${r.attended === false ? 'selected' : ''}>Absent</option></select>` : esc(r.attended == null ? 'Belum diisi' : r.attended ? 'Hadir' : 'Tidak hadir')]; }))
@@ -2551,25 +2645,35 @@ function showAuth(me = {}) {
   };
 }
 
+// which parts of the app a sub-admin or client may open
+function accessCell(u) {
+  if (['admin', 'owner', 'developer'].includes(u.role)) return '<span class="muted">Semua halaman</span>';
+  const all = Object.keys(SECTION_LABEL), on = u.sections || all;
+  return `<details data-sections="${esc(u.username)}"><summary class="link">${u.sections ? `${on.length} dari ${all.length} halaman` : 'Semua halaman'}</summary>
+    <div style="display:flex;flex-direction:column;gap:4px;margin:8px 0">${all.map(k => `<label style="white-space:nowrap"><input type="checkbox" value="${k}" ${on.includes(k) ? 'checked' : ''}> ${SECTION_LABEL[k]}</label>`).join('')}</div>
+    <button class="btn sm" type="button">Simpan akses</button></details>`;
+}
+
 async function pageUsers(view) {
   setCrumbs([['Users', '#/users']]);
   const d = await api('/api/users', { method: 'GET' });
   const draw = data => {
     view.innerHTML = `
-    ${pageHead('Operations', 'Users', 'Siapa saja yang bisa membuka aplikasi ini. Semua peran, termasuk Client, bisa melihat data komunitas. Yang membedakan adalah apa yang boleh diubah.')}
+    ${pageHead('Operations', 'Users', 'Siapa saja yang bisa membuka aplikasi ini. Community Manager (Admin) mengatur akun. Sub-admin bisa semua hal kecuali akun. Client hanya melihat dan approve/decline pendaftar. Untuk sub-admin dan client, atur halaman mana saja yang boleh dibuka.')}
     <div style="display:flex;flex-direction:column;gap:16px">
       ${data.users.some(u => u.role === 'pending') ? callout(`<strong>${data.users.filter(u => u.role === 'pending').length} akun menunggu persetujuan.</strong> Setujui hanya orang yang kamu kenal: Client bisa melihat semua data, termasuk kontak member.`, 'warn') : ''}
       <div class="card"><div class="card-head"><div><div class="card-title">Accounts (${data.users.length})</div><div class="card-sub">Reset password atau menonaktifkan akun langsung mengakhiri semua sesi akun itu</div></div></div>
-        ${table([{ t: 'Account' }, { t: 'Role' }, { t: 'Status' }, { t: 'Last login' }, { t: '' }], data.users.map(u => [
+        ${table([{ t: 'Account' }, { t: 'Role' }, { t: 'Access' }, { t: 'Status' }, { t: 'Last login' }, { t: '' }], data.users.map(u => [
           `<b>${esc(u.display_name)}</b><div class="kpi-desc">${esc(u.username)}${u.google ? ` · Google: ${esc(u.google)}` : ''}${u.username === data.me ? ' · you' : ''}</div>`,
-          u.username === data.me ? `<span class="chip tier">${esc(ROLE_LABEL[u.role] || u.role)}</span>` : `<select class="select" data-role="${esc(u.username)}" aria-label="Role of ${esc(u.username)}">${Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}" ${v === u.role ? 'selected' : ''}>${l}</option>`).join('')}</select>`,
+          u.username === data.me ? `<span class="chip tier">${esc(ROLE_LABEL[u.role] || u.role)}</span>` : `<select class="select" data-role="${esc(u.username)}" aria-label="Role of ${esc(u.username)}">${Object.entries(ROLE_LABEL).filter(([v]) => ['admin', 'sub_admin', 'client', u.role].includes(v)).map(([v, l]) => `<option value="${v}" ${v === u.role ? 'selected' : ''}>${l}</option>`).join('')}</select>`,
+          accessCell(u),
           u.active ? '<span class="chip good">Active</span>' : '<span class="chip bad">Inactive</span>',
           u.last_login ? esc(u.last_login.replace('T', ' ').slice(0, 16)) : '<span class="muted">never</span>',
-          `<div style="display:flex;flex-direction:column;align-items:stretch;gap:6px;white-space:nowrap">${u.role === 'pending' && u.active ? `<button class="btn sm" data-approve="${esc(u.username)}">Setujui sebagai Client</button>` : ''}<button class="btn sm ghost" data-reset="${esc(u.username)}">Reset password</button>${u.username === data.me ? '' : `<button class="btn sm ghost" data-active="${esc(u.username)}" data-to="${u.active ? 0 : 1}">${u.active ? 'Deactivate' : 'Activate'}</button>`}</div>`]))}</div>
+          `<div style="display:flex;flex-direction:column;align-items:stretch;gap:6px;white-space:nowrap">${u.role === 'pending' && u.active ? `<button class="btn sm" data-approve="${esc(u.username)}">Setujui sebagai Client</button>` : ''}<button class="btn sm ghost" data-rename="${esc(u.username)}">Ubah nama</button><button class="btn sm ghost" data-reset="${esc(u.username)}">Reset password</button>${u.username === data.me ? '' : `<button class="btn sm ghost" data-active="${esc(u.username)}" data-to="${u.active ? 0 : 1}">${u.active ? 'Deactivate' : 'Activate'}</button>`}</div>`]))}</div>
       <form class="card" id="new-user"><div class="card-title">Add account</div><div class="card-sub" style="margin-bottom:12px">Berikan username & password ke orangnya lewat jalur pribadi.</div>
         <label class="fld">Display name<input class="input" name="display_name" required placeholder="mis. Tim ${ORG.short} ${ORG.product}"></label>
         <label class="fld">Username<input class="input" name="username" required placeholder="mis. kula.client"></label>
-        <label class="fld">Role<select class="select" name="role">${[['client', 'read-only + approve/decline registrants'], ['event_officer', 'activities + follow-up'], ['community_officer', 'follow-up & broadcast'], ['community_manager', 'activities, follow-up, import'], ['developer', 'full access'], ['owner', 'full access']].map(([v, d]) => `<option value="${v}">${ROLE_LABEL[v]} — ${d}</option>`).join('')}</select></label>
+        <label class="fld">Role<select class="select" name="role">${[['client', 'melihat, approve/decline'], ['sub_admin', 'semua kecuali akun'], ['admin', 'semua, termasuk akun']].map(([v, d]) => `<option value="${v}">${ROLE_LABEL[v]}: ${d}</option>`).join('')}</select></label>
         <label class="fld">Initial password<input class="input" type="password" name="password" required minlength="10" autocomplete="new-password" placeholder="minimal 10 karakter"></label>
         <div class="auth-err" id="nu-err"></div><button class="btn" type="submit">${icon('plus')} Add account</button></form>
     </div>
@@ -2580,6 +2684,12 @@ async function pageUsers(view) {
       try { draw(await api('/api/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(e.target))) })); toast('Account added'); }
       catch (err) { $('#nu-err').textContent = err.message; }
     };
+    const change = async (name, b, done) => {
+      try { draw(await api(`/api/users/${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })); toast(done); }
+      catch (err) { toast(err.message); draw(data); }
+    };
+    $$('[data-sections]', view).forEach(el => el.querySelector('button').onclick = () => change(el.dataset.sections, { sections: $$('input:checked', el).map(i => i.value) }, 'Akses disimpan'));
+    $$('[data-rename]', view).forEach(b => b.onclick = () => { const name = prompt('Nama tampilan baru:'); if (name) change(b.dataset.rename, { display_name: name }, 'Nama diubah'); });
     $$('[data-reset]', view).forEach(b => b.onclick = async () => {
       const pw = prompt(`Password baru untuk ${b.dataset.reset} (minimal 10 karakter):`);
       if (!pw) return;
@@ -2764,7 +2874,7 @@ function tourPrefs() { try { return { auto: true, seen: {}, ...JSON.parse(store.
 const tourSave = p => store.set(tourKey(), JSON.stringify(p));
 function tourPage() {
   const { page, arg } = parseHash();
-  if (['member', 'event', 'ev', 'sheet'].includes(page)) return page;
+  if (['member', 'event', 'ev', 'sheet', 'types'].includes(page)) return page;
   return arg && TOURS[`${page}/${arg}`] ? `${page}/${arg}` : page;
 }
 const tourShown = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden' && r.right > 0 && r.left < innerWidth; };
