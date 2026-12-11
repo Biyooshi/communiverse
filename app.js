@@ -14,11 +14,11 @@ const tgl = iso => { if (!iso) return '—'; const [y, m, d] = iso.slice(0, 10).
 const monthLabel = ym => { const [y, m] = ym.split('-'); return `${BULAN[+m - 1]} ${y.slice(2)}`; };
 const segCls = s => ['Marketing', 'HR', 'Business'][ORG.segments.indexOf(s) % 3] || '';   // three chip colours, reused in order
 const initials = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-// which client this copy serves; the server puts window.ORG into the page (the public demo, KULA's, has none)
-const ORG = window.ORG || { name: 'KULA by Mekari', short: 'KULA', product: 'Mekari', kind: 'kula', segments: ['Marketing', 'HR', 'Business Owner'],
+// which client this copy serves; the server puts window.ORG into the page (the public demo has none)
+const ORG = window.ORG || /*own<*/{ name: 'KULA by Mekari', short: 'KULA', product: 'Mekari', kind: 'kula', segments: ['Marketing', 'HR', 'Business Owner'],
   groups: ['General', 'Marketers', 'HR', 'Entrepreneur'], group_label: { General: 'General', HR: 'HR', Marketers: 'Marketing', Entrepreneur: 'Business Owner' },
-  points: { event: 20, role: 20, message: 1 }, tiers: [['Champion', 250], ['Contributor', 150], ['Engaged', 80], ['Observer', 30], ['Passive', 0]] };
-const KULA = ORG.kind === 'kula';   // has KULA's hand-made sources: October report, meeting decks, Google Sheets
+  points: { event: 20, role: 20, message: 1 }, tiers: [['Champion', 250], ['Contributor', 150], ['Engaged', 80], ['Observer', 30], ['Passive', 0]] }/*>own*/;
+const KULA = ORG.kind === 'kula';   // has hand-made sources of its own: October report, meeting decks, Google Sheets
 const SEGMENTS = ORG.segments;
 const andList = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')}${a.length > 2 ? ',' : ''} dan ${a[a.length - 1]}`;
 const segSum = o => SEGMENTS.reduce((a, k) => a + (o[k] || 0), 0);
@@ -188,7 +188,7 @@ function group(title, sub, list) { const k = `g${++gseq}`; GROUPS[k] = { title, 
 const byScore = (a, b) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name);
 
 const ptsLabel = m => m.score != null ? `${fmt(m.score)} pts` : 'points not calculated';
-const NOEV_NOTE = KULA ? `Silent: tercatat ada di grup WhatsApp ${ORG.short}, tetapi tidak pernah mengirim pesan dan tidak pernah tercatat hadir di event (WhatsApp s/d 7 Nov 2026, absensi s/d 30 Okt 2026). Member yang tidak pernah tercatat masuk grup dihitung terpisah.` : `Silent: tercatat ada di grup WhatsApp ${ORG.short}, tetapi tidak pernah mengirim pesan dan tidak pernah tercatat hadir di event.`;
+const NOEV_NOTE = KULA ? /*own<*/`Silent: tercatat ada di grup WhatsApp ${ORG.short}, tetapi tidak pernah mengirim pesan dan tidak pernah tercatat hadir di event (WhatsApp s/d 7 Nov 2026, absensi s/d 30 Okt 2026). Member yang tidak pernah tercatat masuk grup dihitung terpisah.`/*>own*/ : `Silent: tercatat ada di grup WhatsApp ${ORG.short}, tetapi tidak pernah mengirim pesan dan tidak pernah tercatat hadir di event.`;
 const NO_NAMES = 'Nama belum tersedia untuk angka ini. Poin dan kehadiran per orang baru bisa dihitung setelah export chat WhatsApp dan master absensi event diimpor.';
 function ttMembers(list, key, opts = {}) {
   if (!admin()) return '';
@@ -503,7 +503,7 @@ async function pageOutlook(view) {
   ${o.partial ? `  <section class="section">${sectionHead(`${esc(o.partial.label)}: Pace So Far`, `Chat ${o.partial.days} hari pertama dibandingkan ${o.partial.days} hari pertama bulan-bulan sebelumnya (tanpa tim internal).`)}
     <div class="grid g2">${kpi({ label: `Messages, first ${o.partial.days} days`, value: num(now.messages), desc: `Biasanya sekitar ${num(mid('messages'))}.` })}${kpi({ label: `People who wrote, first ${o.partial.days} days`, value: num(now.senders), desc: `Biasanya sekitar ${num(mid('senders'))}.` })}</div>
     <div style="margin-top:12px">${table([{ t: 'Month' }, { t: 'Messages', r: true }, { t: 'People', r: true }], o.pace.map(p => [esc(p.label), num(p.messages), p.senders]))}</div></section>` : ''}
-  <section class="section">${sectionHead('Already on the Calendar', KULA ? `Pendaftaran di sheet Master Event untuk activity setelah ${esc(last)} (salinan sheet 15 November 2026).` : `Pendaftaran untuk activity setelah ${esc(last)}.`)}
+  <section class="section">${sectionHead('Already on the Calendar', KULA ? /*own<*/`Pendaftaran di sheet Master Event untuk activity setelah ${esc(last)} (salinan sheet 15 November 2026).`/*>own*/ : `Pendaftaran untuk activity setelah ${esc(last)}.`)}
     ${table([{ t: 'Activity' }, { t: 'Date' }, { t: 'Registrants', r: true }, { t: `${ORG.short} members`, r: true }], o.scheduled.map(e => [esc(e.name), tgl(e.date), e.registrants, e.members]))}
     <p class="kpi-desc" style="margin-top:8px">Registrasi member eligible setelah ${esc(last)}: ${o.registrations.map(r => `${esc(r.label)} ${r.count}`).join(' · ') || 'belum ada'}.</p></section>
   <section class="section">${sectionHead('Where to Act', `Posisi ${num(op.active)} member aktif di akhir ${esc(last)}.`, admin() ? `<a class="link" href="#/actions">Action Center ${icon('right')}</a>` : '')}
@@ -604,7 +604,7 @@ async function pageOverview(view) {
   </section>
 
   <section class="section">
-    ${sectionHead('Segment Health', KULA ? `${ORG.short} dikelola dalam tiga segmen profesional, masing-masing dengan Community Officer sendiri.` : `Perbandingan antar segmen ${ORG.short}.`, `<a class="link" href="#/segments">Compare segments ${icon('right')}</a>`)}
+    ${sectionHead('Segment Health', KULA ? /*own<*/`${ORG.short} dikelola dalam tiga segmen profesional, masing-masing dengan Community Officer sendiri.`/*>own*/ : `Perbandingan antar segmen ${ORG.short}.`, `<a class="link" href="#/segments">Compare segments ${icon('right')}</a>`)}
     <div class="grid g3">${r.segments.map(s => segmentCard(s, ms)).join('')}</div>
   </section>
 
@@ -1124,7 +1124,7 @@ async function pageMember(view, id) {
 
   <section class="section">${sectionHead('Data Sources for This Profile', 'Dari mana setiap informasi tentang member ini berasal, dan bagaimana namanya dicocokkan.')}
     ${d.mentions.length ? table([{ t: 'Mentioned as' }, { t: 'Context' }, { t: 'Source' }, { t: 'Match method' }], d.mentions.map(x => [esc(x.name), esc({ tier: 'Monthly tier', churn: 'Churn list', contributor: 'Activity contributor', top10_aug: 'Top 10 (August)' }[x.kind] || x.kind), esc(`${x.source} · ${x.ref}`), x.weak ? `<span class="chip warn">${esc(x.method)}</span>` : esc(x.method)]))
-      : callout(KULA ? 'Profil ini hanya bersumber dari database registrasi. Nama member belum disebut di laporan bulanan atau PDF.' : 'Profil ini bersumber dari data member, chat WhatsApp, dan absensi event.')}
+      : callout(KULA ? /*own<*/'Profil ini hanya bersumber dari database registrasi. Nama member belum disebut di laporan bulanan atau PDF.'/*>own*/ : 'Profil ini bersumber dari data member, chat WhatsApp, dan absensi event.')}
   </section>`;
   bindActionEditors(view);
   if ($('#mp-contrib')) $('#mp-contrib').onclick = () => openContributorModal({ memberId: m.id, onDone: () => route() });
@@ -1235,7 +1235,7 @@ async function pageSegments(view) {
   setCrumbs([['Segments', '#/segments']]);
   const metrics = [['event_pct', 'Attended an activity'], ['wa_pct', 'Sent a message'], ['engaged_pct', 'Engaged or higher'], ['silent_pct', 'Silent (never active)']];
   view.innerHTML = `
-  ${pageHead(`Report · ${esc(r.label)}`, 'Segment Comparison', KULA ? 'Marketing, HR, dan Business Owner dikelola oleh Community Officer yang berbeda. Halaman ini membandingkan keterlibatan ketiganya agar strategi tiap segmen bisa disesuaikan.' : `Perbandingan keterlibatan antar segmen: ${SEGMENTS.join(', ')}.`)}
+  ${pageHead(`Report · ${esc(r.label)}`, 'Segment Comparison', KULA ? /*own<*/'Marketing, HR, dan Business Owner dikelola oleh Community Officer yang berbeda. Halaman ini membandingkan keterlibatan ketiganya agar strategi tiap segmen bisa disesuaikan.'/*>own*/ : `Perbandingan keterlibatan antar segmen: ${SEGMENTS.join(', ')}.`)}
   <div class="grid g3">${r.segments.map(s => segmentCard(s, ms)).join('')}</div>
   <section class="section">
     ${sectionHead('Engagement by Segment', 'Persentase dari member aktif di masing-masing segmen (kumulatif).')}
@@ -1302,7 +1302,7 @@ async function pageEvents(view) {
   view.innerHTML = `
   ${pageHead('Cumulative', `${ORG.short} Activities`, `${E.length} event sejak ${tgl(E[0].date)}. Lihat tingkat kehadiran setiap event dan buka detailnya untuk melihat kontributor, feedback, dan peserta.`, addBtn)}
   ${managed}
-  <h2 class="sub-title">${KULA ? 'Activity recap from monthly reports' : 'Activity recap'}</h2>
+  <h2 class="sub-title">${KULA ? /*own<*/'Activity recap from monthly reports'/*>own*/ : 'Activity recap'}</h2>
   <div class="grid g4">
     ${kpi({ label: 'Total activities', value: E.length, ico: 'calendar', desc: `${tgl(E[0].date)} – ${tgl(E[E.length - 1].date)}` })}
     ${kpi({ label: 'Total registrants', value: fmt(reg), ico: 'users', desc: `Rata-rata ${Math.round(reg / E.length)} per event` })}
@@ -1927,14 +1927,14 @@ function broadcast(box, d) {
   ];
   if (!AUD.some(a => a[0] === CRM.aud)) CRM.aud = AUD[0][0];
   const fill = (tpl, r) => tpl.replace(/\{name\}/g, r.name || '').replace(/\{nickname\}/g, r.nick || (r.name || '').split(' ')[0]).replace(/\{first_name\}/g, (r.name || '').split(' ')[0]).replace(/\{company\}/g, r.company || '');
-  box.innerHTML = `${sectionHead('Broadcast', 'Pilih audiens, tulis pesan, lalu kirim per orang lewat WhatsApp atau export CSV untuk blast di CRM (mis. Mekari Qontak). Placeholder: {name}, {nickname}, {first_name}, {company}.')}
+  box.innerHTML = `${sectionHead('Broadcast', `Pilih audiens, tulis pesan, lalu kirim per orang lewat WhatsApp atau export CSV untuk blast di CRM ${KULA ? /*own<*/'(mis. Mekari Qontak)'/*>own*/ : ''}. Placeholder: {name}, {nickname}, {first_name}, {company}.`)}
     <div class="grid g-side"><div class="card"><div class="toolbar"><select class="select" id="bc-aud">${AUD.map(a => `<option value="${esc(a[0])}" ${a[0] === CRM.aud ? 'selected' : ''}>${esc(a[1])}</option>`).join('')}</select></div>
       <label class="fld"><span>Email subject</span><input class="input" id="bc-subj" value="${esc(CRM.subj || `Kabar dari ${ORG.name}`)}"></label>
       <label class="fld" style="margin-top:10px"><span>Message</span><textarea class="input" id="bc-tpl" rows="6">${esc(CRM.tpl)}</textarea></label>
       <div class="kpi-desc" style="margin-top:8px">Preview untuk penerima pertama:</div><div class="quote" id="bc-prev"></div></div>
       <div class="card"><div class="card-title">Recipients</div><div class="kpi-desc" id="bc-count" style="margin:6px 0 12px"></div>
         <div class="head-actions"><button class="btn" type="button" id="bc-copy">Copy all messages</button><button class="btn ghost" type="button" id="bc-csv">${icon('upload')} Export CSV</button>${d.can_followup ? (d.mail_ready ? '<button class="btn ghost" type="button" id="bc-mail">Send email</button>' : `<button class="btn ghost" type="button" disabled data-tip="Sambungkan Gmail communiverse.id dulu di Users › Integrations">Send email</button>`) : ''}</div>
-        <p class="kpi-desc" style="margin-top:12px">Kirim massal otomatis butuh WhatsApp Business API (mis. Mekari Qontak). Lihat docs/MEKARI_QONTAK_INTEGRATION.md.</p></div></div>
+        <p class="kpi-desc" style="margin-top:12px">Kirim massal otomatis butuh WhatsApp Business API ${KULA ? /*own<*/'(mis. Mekari Qontak). Lihat docs/MEKARI_QONTAK_INTEGRATION.md.'/*>own*/ : ''}</p></div></div>
     <div id="bc-list" style="margin-top:16px"></div>`;
   const draw = () => {
     const rs = AUD.find(a => a[0] === CRM.aud)[2](), tpl = CRM.tpl;
@@ -2047,14 +2047,14 @@ async function pageData(view) {
   const METHOD_CHIP = { exact: 'good', token: '', firstname: 'warn', company: '', nickname: '', ambiguous: 'warn', none: 'bad' };
   view.innerHTML = `
   ${pageHead('Operations', 'Data Quality &amp; Audit', 'Dari mana data aplikasi ini berasal, seberapa bersih datanya, dan bagaimana nama di laporan dicocokkan ke database member. Semua data disimpan dan diproses lokal.')}
-  ${KULA ? `  <div class="grid g4">
+  ${KULA ? /*own<*/`  <div class="grid g4">
     <div class="card"><span class="kpi-ico">${icon('file')}</span><h3 style="margin-top:12px">Registration database</h3><p class="kpi-desc">Google Form pendaftaran ${ORG.short} (versi 14 Nov). 734 baris; ${c.eligible} lolos seleksi (Eligibility = TRUE) dan menjadi dasar profil member.</p></div>
     <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">WhatsApp export, 4 groups</h3><p class="kpi-desc">General, HR, Marketers, Entrepreneur — export 8 Nov 2026 (${q.validation.wa ? fmt(q.validation.wa.kinds.message + q.validation.wa.kinds.media + q.validation.wa.kinds.deleted) : '—'} baris chat, ${q.validation.wa ? esc(q.validation.wa.from.slice(0, 10)) : ''} s/d ${q.validation.wa ? esc(q.validation.wa.to.slice(0, 10)) : ''}). Export 1 Sep, 3 Okt, dan Mei dipakai untuk membuktikan kelengkapannya.</p></div>
     <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">Master Event & Feedback</h3><p class="kpi-desc">Sheet Master Event (36 tab, satu per event) yang dipublikasikan tim — dibaca dari alamat di ${ORG.short} Community Intelligence OS. Master Feedback: 76 respons bernama.</p></div>
     <div class="card"><span class="kpi-ico">${icon('book')}</span><h3 style="margin-top:12px">7 deck Monthly Meeting</h3><p class="kpi-desc">April–Oktober 2026: tren health score, jumlah member, tier, churn, kontributor. Laporan HTML Oktober untuk rincian segmen. Setiap angka menyimpan halamannya.</p></div>
-  </div>` : sourceCards(c, q)}
+  </div>`/*>own*/ : sourceCards(c, q)}
 
-  ${KULA ? `  <section class="section">${sectionHead('Validation Against the October Report', 'Poin, tier, dan kehadiran dihitung ulang dari data mentah lalu dibandingkan dengan angka yang dipresentasikan. Selisih tidak disembunyikan.')}
+  ${KULA ? /*own<*/`  <section class="section">${sectionHead('Validation Against the October Report', 'Poin, tier, dan kehadiran dihitung ulang dari data mentah lalu dibandingkan dengan angka yang dipresentasikan. Selisih tidak disembunyikan.')}
     ${table([{ t: 'Size' }, { t: 'Recomputed from raw data', r: true }, { t: 'Report', r: true }, { t: 'Result' }], q.validation.rows.map(v => [esc(v.metric), fmt(v.raw), fmt(v.report), v.raw === v.report ? `<span class="chip good">${esc(v.unit || 'Sama')}</span>` : `<span class="chip warn">Selisih ${v.raw - v.report > 0 ? '+' : ''}${v.raw - v.report}</span>`]))}
     <div class="grid g2" style="margin-top:16px">
       ${callout(`<strong>Aturan poin yang terbukti sama dengan laporan:</strong> 1 poin per baris chat di grup WhatsApp ${ORG.short} (teks, media, maupun pesan yang kemudian dihapus) + 20 poin per event yang dihadiri. Untuk ${ORG.short} Talks F&amp;B (22 Mei), HR Talks &amp; Connect (12 Jun), dan Workshop Building Clarity (18 Jul) laporan memakai kolom Qualified; event yang tab-nya tidak punya kolom kehadiran (2 webinar, RTM Running, Pickle, Boardgame) dihitung dari semua pendaftar.`, 'good', 'check')}
@@ -2063,7 +2063,7 @@ async function pageData(view) {
     ${q.validation.wa ? `<h3 style="margin:22px 0 10px">WhatsApp export completeness</h3>${table([{ t: 'Comparison export' }, { t: 'Format' }, { t: 'Chat lines', r: true }, { t: 'Lines in 8 Nov export, same day', r: true }, { t: 'Conclusion' }], Object.entries(q.validation.wa.checks).map(([k, v]) => [esc(k), esc(v.format), fmt(v.chat_lines), fmt(v.canonical_same_days), v.days_where_older_has_more ? `<span class="chip warn">iOS menulis "joined/pinned/added" sebagai pesan</span>` : '<span class="chip good">100% covered</span>']))}` : ''}
     ${Object.keys(q.validation.unlinked_senders).length ? `<h3 style="margin:22px 0 10px">WhatsApp senders not linked to an eligible member</h3>${table([{ t: 'WhatsApp contact / number' }, { t: 'Chat lines', r: true }], Object.entries(q.validation.unlinked_senders).map(([k, v]) => [esc(k), fmt(v)]))}<p class="kpi-desc" style="margin-top:6px">Sebagian terdaftar dengan Eligibility FALSE atau tidak ada di form registrasi. Pesannya tidak dihitung ke poin member mana pun.</p>` : ''}
     ${q.validation.conflicts.length ? `<h3 style="margin:22px 0 10px">Registrations using another member's email</h3>${table([{ t: 'Activity' }, { t: 'Name in sheet' }, { t: 'Decision' }], q.validation.conflicts.map(x => [esc(`${x.event} (${tgl(x.date)})`), esc(x.name), esc(x.method)]))}` : ''}
-  </section>` : ''}
+  </section>`/*>own*/ : ''}
   <section class="section">${sectionHead('Registration Data Quality', 'Masalah yang ditemukan di database member. Tidak ada yang diperbaiki diam-diam; semuanya ditandai untuk dicek tim.')}
     <div class="grid g4">
       ${kpi({ label: 'No email', value: c.no_email, ico: 'alert', color: 'var(--warn)' })}${kpi({ label: 'Duplicate WA numbers', value: c.dup_phone, ico: 'alert', color: 'var(--bad)', desc: 'Tidak digabung otomatis' })}
@@ -2071,34 +2071,34 @@ async function pageData(view) {
     </div>
     ${q.dup_phone.length ? `<h3 style="margin:22px 0 10px">WhatsApp numbers used by more than one member</h3>${table([{ t: 'Name' }, { t: 'Email' }, { t: 'Number' }, { t: 'Segment' }], q.dup_phone.map(x => [esc(x.name), esc(x.email || '—'), esc(x.phone), segChip(x.segment)]), { links: q.dup_phone.map(x => `#/member/${x.id}`) })}` : ''}
   </section>
-  <section class="section">${sectionHead('WhatsApp Group Status vs Churn List', KULA ? 'Pemberitahuan sistem di export WhatsApp dibandingkan dengan daftar churn resmi (PDF). Daftar churn resmi tidak diubah; selisihnya ditandai untuk dicek tim.' : 'Pemberitahuan sistem di export WhatsApp dibandingkan dengan daftar member keluar.')}
+  <section class="section">${sectionHead('WhatsApp Group Status vs Churn List', KULA ? /*own<*/'Pemberitahuan sistem di export WhatsApp dibandingkan dengan daftar churn resmi (PDF). Daftar churn resmi tidak diubah; selisihnya ditandai untuk dicek tim.'/*>own*/ : 'Pemberitahuan sistem di export WhatsApp dibandingkan dengan daftar member keluar.')}
     <div class="grid g2">
       ${kpi({ label: 'Left General, not in churn list', value: q.wa_presence.filter(x => x.code === 'keluar_general').length, ico: 'out', color: 'var(--bad)', desc: 'Tercatat left/removed dari grup General dan tidak tercatat masuk lagi' })}
       ${kpi({ label: 'Not in WhatsApp groups', value: q.wa_presence.filter(x => x.code === 'tidak_tercatat').length, ico: 'alert', color: 'var(--warn)', desc: 'Eligible, belum churn, tidak pernah join/request/kirim pesan — kemungkinan belum onboard' })}
     </div>
     <div style="margin-top:16px">${table([{ t: 'Name' }, { t: 'Segment' }, { t: 'WhatsApp status' }, { t: 'Last message' }], q.wa_presence.sort((a, b) => a.code.localeCompare(b.code) || (a.date || '').localeCompare(b.date || '')).map(x => [`<b>${esc(x.name)}</b>`, segChip(x.segment), x.code === 'keluar_general' ? `<span class="chip bad">${esc(x.label)}</span>${x.messages_after ? ' <span class="chip warn">still messaged after</span>' : ''}` : `<span class="chip warn">${esc(x.label)}</span>`, x.last_message ? tgl(x.last_message) : '—']), { links: q.wa_presence.map(x => `#/member/${x.id}`) })}</div>
-    ${KULA ? `    <div style="margin-top:12px">${callout(`<strong>Kolom "Group" di database registrasi belum bisa dipakai</strong> sebagai penanda masuk grup WhatsApp: ${Object.entries(q.group_column).map(([k, v]) => `${esc(k)} = ${v}`).join(', ')} member, padahal ratusan member bernilai FALSE terbukti aktif di grup. Artinya kolom ini perlu dikonfirmasi tim.`, 'warn', 'alert')}</div>` : ''}
+    ${KULA ? /*own<*/`    <div style="margin-top:12px">${callout(`<strong>Kolom "Group" di database registrasi belum bisa dipakai</strong> sebagai penanda masuk grup WhatsApp: ${Object.entries(q.group_column).map(([k, v]) => `${esc(k)} = ${v}`).join(', ')} member, padahal ratusan member bernilai FALSE terbukti aktif di grup. Artinya kolom ini perlu dikonfirmasi tim.`, 'warn', 'alert')}</div>`/*>own*/ : ''}
 
   </section>
   ${q.segment_conflicts?.length ? `<section class="section">${sectionHead('Segment Mismatch: Database vs WhatsApp', 'Segmen yang dipilih saat registrasi dibandingkan dengan kode segmen (MK/HR/BO) di nama kontak WhatsApp. Aplikasi memakai segmen database; tim perlu memastikan mana yang benar.')}${table([{ t: 'Name' }, { t: 'Segment in database' }, { t: 'Code in WA contact' }, { t: 'Contact name' }], q.segment_conflicts.map(x => [`<b>${esc(x.name)}</b>`, segChip(x.db_segment), segChip(x.wa_segment), `<span class="small">${esc(x.contact)}</span>`]), { links: q.segment_conflicts.map(x => `#/member/${x.id}`) })}</section>` : ''}
-  <section class="section">${sectionHead('Churn Data Conflicts', KULA ? 'Catatan tim di database dibandingkan dengan daftar churn resmi di PDF.' : 'Catatan tim di data member dibandingkan dengan tanggal keluar.')}
-    ${table([{ t: 'Name' }, { t: 'Segment' }, { t: 'Team note' }, { t: KULA ? 'Churn in PDF' : 'Left on' }, { t: 'Status' }], q.exits.map(x => [`<b>${esc(x.name)}</b>`, segChip(x.segment), esc(x.note), x.churn ? tgl(x.churn) : '—', x.churn ? '<span class="chip good">Consistent</span>' : `<span class="chip bad">${KULA ? 'Not in PDF' : 'No leave date'}</span>`]), { links: q.exits.map(x => `#/member/${x.id}`) })}
+  <section class="section">${sectionHead('Churn Data Conflicts', KULA ? /*own<*/'Catatan tim di database dibandingkan dengan daftar churn resmi di PDF.'/*>own*/ : 'Catatan tim di data member dibandingkan dengan tanggal keluar.')}
+    ${table([{ t: 'Name' }, { t: 'Segment' }, { t: 'Team note' }, { t: KULA ? /*own<*/'Churn in PDF'/*>own*/ : 'Left on' }, { t: 'Status' }], q.exits.map(x => [`<b>${esc(x.name)}</b>`, segChip(x.segment), esc(x.note), x.churn ? tgl(x.churn) : '—', x.churn ? '<span class="chip good">Consistent</span>' : `<span class="chip bad">${KULA ? /*own<*/'Not in PDF'/*>own*/ : 'No leave date'}</span>`]), { links: q.exits.map(x => `#/member/${x.id}`) })}
   </section>
-  ${KULA ? `  <section class="section">${sectionHead('Name Matching to Members', 'Laporan dan PDF hanya menulis nama. Setiap nama dicocokkan ke database dengan aturan ketat; tautan yang lemah ditandai untuk dikonfirmasi.')}
+  ${KULA ? /*own<*/`  <section class="section">${sectionHead('Name Matching to Members', 'Laporan dan PDF hanya menulis nama. Setiap nama dicocokkan ke database dengan aturan ketat; tautan yang lemah ditandai untuk dikonfirmasi.')}
     <div class="grid g4" style="margin-bottom:16px">
       ${kpi({ label: 'Exact full name', value: mcount('exact'), ico: 'check', color: 'var(--good)' })}${kpi({ label: 'All name words match', value: mcount('token') + mcount('company') + mcount('nickname'), ico: 'check' })}
       ${kpi({ label: 'First name only', value: mcount('firstname'), ico: 'alert', color: 'var(--warn)', desc: 'Tertaut, perlu konfirmasi tim' })}${kpi({ label: 'Ambiguous / not found', value: mcount('ambiguous') + mcount('none'), ico: 'alert', color: 'var(--bad)', desc: 'Tidak ditautkan' })}
     </div>
     ${table([{ t: 'Name in source' }, { t: 'Context' }, { t: 'Source' }, { t: 'Match method' }, { t: 'Member' }], q.links.map(x => [esc(x.name), esc({ tier: 'Tier', churn: 'Churn', contributor: 'Kontributor', top10_aug: 'Top 10 Agu' }[x.kind] || x.kind), `<span class="small">${esc(x.source)}</span>`, `<span class="chip ${METHOD_CHIP[x.method] || ''}">${esc(x.method_label)}</span>`, x.linked.map(l => `<a class="link" href="#/member/${l.id}">${esc(l.name)}</a>`).join(', ') || '—']))}
-  </section>` : ''}
-  ${can('import') && !KULA ? importSection() : ''}${can('import') && KULA ? `<section class="section">${sectionHead('Import New Data', 'File yang sama tidak akan terimpor dua kali. Setiap import tercatat di jejak audit.')}
+  </section>`/*>own*/ : ''}
+  ${can('import') && !KULA ? importSection() : ''}${can('import') && KULA ? /*own<*/`<section class="section">${sectionHead('Import New Data', 'File yang sama tidak akan terimpor dua kali. Setiap import tercatat di jejak audit.')}
     <div class="grid g2">
       <div class="card"><span class="kpi-ico">${icon('upload')}</span><h3 style="margin-top:12px">Member registration (CSV)</h3><p class="kpi-desc">Export Google Form pendaftaran ${ORG.short}.</p><input type="file" accept=".csv" id="up-members" class="input" style="width:100%;margin-top:8px"></div>
       <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 style="margin-top:12px">WhatsApp chat export</h3><p class="kpi-desc">Diolah lewat pipeline yang tervalidasi, bukan upload di sini: taruh file export (.zip/.txt) di folder data, lalu jalankan <code>wa_build.py</code> dan restart server. Hasilnya otomatis dibandingkan dengan export sebelumnya dan laporan bulanan (lihat HANDOFF.md).</p></div>
     </div>
     <div style="margin-top:12px">${callout('Import <strong>master absensi event</strong> akan diaktifkan setelah contoh file sheet Master Event tersedia, agar kolom hadir/tidak hadir tidak ditebak.', 'warn')}</div>
   </section>
-  ` : ''}<section class="section">${sectionHead('Audit Trail', 'Riwayat import dan perubahan yang dilakukan di aplikasi.')}
+  `/*>own*/ : ''}<section class="section">${sectionHead('Audit Trail', 'Riwayat import dan perubahan yang dilakukan di aplikasi.')}
     ${table([{ t: 'Time' }, { t: 'By' }, { t: 'Action' }, { t: 'Detail' }], q.audit.slice(0, 30).map(a => [esc(a.created_at.replace('T', ' ')), esc(a.actor), esc(a.action), `<span class="small muted">${esc(a.details_json)}</span>`]))}
   </section>`;
   const up = (id, kind) => $(id).onchange = async e => {
@@ -2147,7 +2147,7 @@ async function pageMethod(view) {
   </section>
   ${TIER_SYSTEM()}
   <section class="section">${sectionHead('3. Definitions Used in the Report', '')}<div class="card prose">${r.methodology_html}</div></section>
-  ${KULA ? `  <section class="section">${sectionHead('4. Data Limitations', 'Hal yang belum bisa dihitung di aplikasi ini dan apa yang dibutuhkan.')}
+  ${KULA ? /*own<*/`  <section class="section">${sectionHead('4. Data Limitations', 'Hal yang belum bisa dihitung di aplikasi ini dan apa yang dibutuhkan.')}
     <div class="grid g2">
       ${callout('<strong>Poin dan tier seluruh member</strong> kini dihitung dari export WhatsApp (8 Nov) dan sheet Master Event. Hasilnya mereproduksi 37 dari 37 skor yang tercantum di laporan Oktober — rinciannya di Data &amp; Sumber.', 'good', 'check')}
       ${callout('<strong>Status keanggotaan</strong> (Pending, General, Fully onboard) dan tanggal join grup ada di tab Master CRM, yang belum tersedia. Karena itu basis "member aktif" aplikasi (eligible belum churn) sedikit lebih besar dari basis laporan (475).', 'warn', 'alert')}
@@ -2155,10 +2155,10 @@ async function pageMethod(view) {
       ${callout('<strong>Perbedaan definisi antar-sumber</strong>: PDF mencatat 480 existing member, sedangkan laporan HTML memakai base 475 member aktif (499 onboard − 24 churn). Keduanya ditampilkan apa adanya.')}
       ${callout('<strong>Pencocokan nama</strong> dilakukan dengan aturan ketat. Nama yang hanya berupa nama depan ditandai untuk dikonfirmasi; nama yang ambigu tidak ditautkan.')}
     </div>
-  </section>` : ''}
-  ${KULA ? `  <section class="section">${sectionHead('5. Team Notes', 'Catatan internal tim analis untuk laporan ini.')}
+  </section>`/*>own*/ : ''}
+  ${KULA ? /*own<*/`  <section class="section">${sectionHead('5. Team Notes', 'Catatan internal tim analis untuk laporan ini.')}
     <div class="card prose"><ol style="margin:0;padding-left:20px">${r.team_notes_html.map(n => `<li style="margin-bottom:10px">${n}</li>`).join('')}</ol></div>
-  </section>` : ''}
+  </section>`/*>own*/ : ''}
 `;
   const t = T();
   mountChart($('#c-chs'), baseOpt({ grid: { left: 0, right: 0, top: 10, bottom: 10 }, xAxis: { type: 'value', show: false, max: 100 }, yAxis: { type: 'category', show: false, data: [''] },
@@ -2425,7 +2425,7 @@ async function pageConversations(view, arg) {
   };
   const activity = box => {
     const months = c.months, total = Object.values(c.volume).reduce((a, v) => a + v.reduce((x, y) => x + y, 0), 0), team = c.team_volume.reduce((a, b) => a + b, 0);
-    box.innerHTML = `${sectionHead('Chat Activity', KULA ? `Volume aktivitas di 4 grup WhatsApp ${ORG.short} dari export 8 Nov 2026 (posisi per ${tgl(c.cutoff)}). Pesan akun tim Communiverse/Mekari dipisahkan.` : `Volume aktivitas di ${ORG.groups.length} grup WhatsApp ${ORG.short} (posisi per ${tgl(c.cutoff)}). Pesan akun tim dipisahkan.`)}
+    box.innerHTML = `${sectionHead('Chat Activity', KULA ? /*own<*/`Volume aktivitas di 4 grup WhatsApp ${ORG.short} dari export 8 Nov 2026 (posisi per ${tgl(c.cutoff)}). Pesan akun tim Communiverse/Mekari dipisahkan.`/*>own*/ : `Volume aktivitas di ${ORG.groups.length} grup WhatsApp ${ORG.short} (posisi per ${tgl(c.cutoff)}). Pesan akun tim dipisahkan.`)}
       <div class="grid g4">${kpi({ label: 'Member messages', value: fmt(total), ico: 'chat', desc: `${fmt(team)} pesan lain dari akun tim (tidak dihitung ke poin)` })}
         ${kpi({ label: 'Active last 90 days', value: fmt(c.recent_active), ico: 'spark', color: 'var(--good)', desc: `Member yang mengirim pesan sejak ${tgl(c.recent_from)}` })}
         ${kpi({ label: 'Joined groups', value: fmt(c.joins.reduce((a, b) => a + b, 0)), ico: 'users', desc: 'Pemberitahuan masuk/ditambahkan' })}
@@ -2588,7 +2588,7 @@ const TOURS = {
     [null, 'Welcome to Communiverse', `Aplikasi ini merangkum kondisi komunitas ${ORG.name}: seberapa sehat, siapa saja membernya, dan apa yang perlu ditindaklanjuti. Panduan ini singkat, bisa dilewati, dan bisa dibuka lagi kapan saja.`],
     [['#nav'], 'Side menu', 'Bagian Analytics untuk membaca data, Operations untuk bekerja dengan data, Reference untuk rumus dan catatan.'],
     ['#menu-btn', 'Menu', 'Tombol ini membuka daftar halaman.'],
-    ['#period', 'Report period', KULA ? 'Pilih bulan yang ingin dilihat. Oktober 2026 adalah laporan asli; bulan lain dihitung ulang dari data mentah.' : 'Pilih bulan yang ingin dilihat.'],
+    ['#period', 'Report period', KULA ? /*own<*/'Pilih bulan yang ingin dilihat. Oktober 2026 adalah laporan asli; bulan lain dihitung ulang dari data mentah.'/*>own*/ : 'Pilih bulan yang ingin dilihat.'],
     ['#mode-ctrl', 'Team or Client view', 'Client menampilkan aplikasi seperti yang dilihat klien: datanya sama, tetapi alat kerja tim tidak ada. Berguna sebelum presentasi.'],
     ['.topbar [data-palette]', 'Quick access', 'Cari nama member atau buka daftar penting dari mana saja. Pintasan keyboard: Ctrl+K.'],
     ['.demo-login', 'Admin login', 'Tampilan yang sedang terbuka menyamarkan nama dan kontak. Login Admin untuk melihat data lengkap.'],
