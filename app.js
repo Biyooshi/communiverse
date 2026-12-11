@@ -69,7 +69,7 @@ const S = { mode: store.get('cv-mode', 'admin'), period: store.get('cv-period', 
 // Client view — are read-only, except approving/declining event registrants. The server enforces the same rule.
 const admin = () => !window.CV_ANON;  // CV_ANON: public demo without the Admin bundle (anonymized snapshot)
 // what the signed-in role may change (server: auth.CAPS). Previewing the Client view drops to what a client may do.
-const ROLE_LABEL = { owner: 'Owner', developer: 'Developer', community_manager: 'Community Manager', community_officer: 'Community Officer', event_officer: 'Event Officer', client: 'Client', admin: 'Admin' };
+const ROLE_LABEL = { owner: 'Owner', developer: 'Developer', community_manager: 'Community Manager', community_officer: 'Community Officer', event_officer: 'Event Officer', client: 'Client', admin: 'Admin', pending: 'Menunggu persetujuan' };
 const can = cap => (S.mode === 'client' ? ['decide'] : (S.user?.caps || [])).includes(cap);
 const canEdit = () => can('activities');
 
@@ -2498,13 +2498,14 @@ async function pageUsers(view) {
     view.innerHTML = `
     ${pageHead('Operations', 'Users', 'Siapa saja yang bisa membuka aplikasi ini. Semua peran, termasuk Client, bisa melihat data komunitas. Yang membedakan adalah apa yang boleh diubah.')}
     <div style="display:flex;flex-direction:column;gap:16px">
+      ${data.users.some(u => u.role === 'pending') ? callout(`<strong>${data.users.filter(u => u.role === 'pending').length} akun menunggu persetujuan.</strong> Setujui hanya orang yang kamu kenal: Client bisa melihat semua data, termasuk kontak member.`, 'warn') : ''}
       <div class="card"><div class="card-head"><div><div class="card-title">Accounts (${data.users.length})</div><div class="card-sub">Reset password atau menonaktifkan akun langsung mengakhiri semua sesi akun itu</div></div></div>
         ${table([{ t: 'Account' }, { t: 'Role' }, { t: 'Status' }, { t: 'Last login' }, { t: '' }], data.users.map(u => [
           `<b>${esc(u.display_name)}</b><div class="kpi-desc">${esc(u.username)}${u.google ? ` · Google: ${esc(u.google)}` : ''}${u.username === data.me ? ' · you' : ''}</div>`,
           u.username === data.me ? `<span class="chip tier">${esc(ROLE_LABEL[u.role] || u.role)}</span>` : `<select class="select" data-role="${esc(u.username)}" aria-label="Role of ${esc(u.username)}">${Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}" ${v === u.role ? 'selected' : ''}>${l}</option>`).join('')}</select>`,
           u.active ? '<span class="chip good">Active</span>' : '<span class="chip bad">Inactive</span>',
           u.last_login ? esc(u.last_login.replace('T', ' ').slice(0, 16)) : '<span class="muted">never</span>',
-          `<div style="display:flex;flex-direction:column;align-items:stretch;gap:6px;white-space:nowrap"><button class="btn sm ghost" data-reset="${esc(u.username)}">Reset password</button>${u.username === data.me ? '' : `<button class="btn sm ghost" data-active="${esc(u.username)}" data-to="${u.active ? 0 : 1}">${u.active ? 'Deactivate' : 'Activate'}</button>`}</div>`]))}</div>
+          `<div style="display:flex;flex-direction:column;align-items:stretch;gap:6px;white-space:nowrap">${u.role === 'pending' && u.active ? `<button class="btn sm" data-approve="${esc(u.username)}">Setujui sebagai Client</button>` : ''}<button class="btn sm ghost" data-reset="${esc(u.username)}">Reset password</button>${u.username === data.me ? '' : `<button class="btn sm ghost" data-active="${esc(u.username)}" data-to="${u.active ? 0 : 1}">${u.active ? 'Deactivate' : 'Activate'}</button>`}</div>`]))}</div>
       <form class="card" id="new-user"><div class="card-title">Add account</div><div class="card-sub" style="margin-bottom:12px">Berikan username & password ke orangnya lewat jalur pribadi.</div>
         <label class="fld">Display name<input class="input" name="display_name" required placeholder="mis. Tim ${ORG.short} ${ORG.product}"></label>
         <label class="fld">Username<input class="input" name="username" required placeholder="mis. kula.client"></label>
@@ -2528,6 +2529,10 @@ async function pageUsers(view) {
     $$('[data-role]', view).forEach(el => el.onchange = async () => {
       try { draw(await api(`/api/users/${encodeURIComponent(el.dataset.role)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: el.value }) })); toast('Role updated'); }
       catch (err) { toast(err.message); draw(data); }
+    });
+    $$('[data-approve]', view).forEach(b => b.onclick = async () => {
+      try { draw(await api(`/api/users/${encodeURIComponent(b.dataset.approve)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'client' }) })); toast('Akun disetujui'); }
+      catch (err) { toast(err.message); }
     });
     $$('[data-active]', view).forEach(b => b.onclick = async () => {
       try { draw(await api(`/api/users/${encodeURIComponent(b.dataset.active)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: b.dataset.to === '1' }) })); toast('Account status updated'); }
@@ -2848,10 +2853,27 @@ async function loadMeta() {
   $('#period').innerHTML = S.meta.periods.map(p => `<option value="${p.id}" ${p.id === S.period ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
 }
 
+// signed up with Google, waiting for an admin: nothing of the community is shown or fetched
+function showPending(me) {
+  document.body.classList.add('auth-mode');
+  const box = document.createElement('div');
+  box.className = 'auth-wrap';
+  box.innerHTML = `<div class="auth-card">
+    <div class="brand" style="padding:0;margin-bottom:18px"><div class="brand-mark">C</div><div><div class="brand-name">Communiverse</div><div class="brand-sub">Community Intelligence · ${esc(ORG.name)}</div></div></div>
+    <h1 style="font-size:22px">Menunggu persetujuan</h1>
+    <p class="lead" style="font-size:13.5px">Akun kamu (<b>${esc(me.user.display_name)}</b>) sudah terdaftar. Data komunitas bisa dibuka setelah admin Communiverse menyetujuinya.</p>
+    <button class="btn" id="pending-again" type="button" style="width:100%;padding:11px">Cek lagi</button>
+    <button class="btn ghost" id="pending-out" type="button" style="width:100%;padding:11px;margin-top:8px">Log out</button></div>`;
+  document.body.appendChild(box);
+  $('#pending-again').onclick = () => location.reload();
+  $('#pending-out').onclick = async () => { try { await api('/api/logout', { method: 'POST' }); } catch (e) {} location.reload(); };
+}
+
 async function boot() {
   const me = await (await fetch('/api/me')).json();
   if (!me.user) { showAuth(me); return; }
   S.user = me.user;
+  if (S.user.role === 'pending') { showPending(me); return; }
   S.user.caps ||= S.user.role === 'client' ? ['decide'] : ['methodology', 'users', 'import', 'activities', 'followup', 'decide'];  // demo shim sends no caps
   if (S.user.role === 'client') { S.mode = 'client'; $('#mode-ctrl').style.display = 'none'; }
   else if (!['admin', 'client'].includes(S.mode)) S.mode = 'admin';
