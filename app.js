@@ -2410,14 +2410,19 @@ function showAuth(me = {}) {
       <label class="fld">Ulangi password<input class="input" type="password" name="password2" required autocomplete="new-password"></label>`
       : `<h1 style="font-size:22px">App not set up yet</h1><p class="lead" style="font-size:13.5px">Akun admin pertama hanya bisa dibuat dari komputer yang menjalankan server.</p>`)
     : `<h1 style="font-size:22px">Log in</h1><p class="lead" style="font-size:13.5px">${me.expired ? 'Sesi kamu sudah berakhir. ' : ''}Masuk dengan akun yang diberikan admin Communiverse.</p>
+      ${me.google ? `<a class="auth-google" href="${esc(me.google)}"><svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.96 8.96 0 0 0 9 0 9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>Continue with Google</a>
+      <div class="auth-or"><span>OR</span></div>` : ''}
       <label class="fld">Username<input class="input" name="username" required autocomplete="username" autofocus></label>
-      <label class="fld">Password<input class="input" type="password" name="password" required autocomplete="current-password"></label>`}
-    <div class="auth-err" id="auth-err" role="alert"></div>
+      <label class="fld">Password<span class="auth-pw"><input class="input" type="password" name="password" required autocomplete="current-password"><button type="button" id="auth-eye" aria-pressed="false">Show</button></span></label>
+      <label class="auth-keep"><input type="checkbox" name="remember" value="1" checked> Keep me signed in for 30 days</label>`}
+    <div class="auth-err" id="auth-err" role="alert">${new URLSearchParams(location.search).get('login') === 'denied' ? 'Akun Google itu belum diizinkan. Pakai akun yang terdaftar, atau masuk dengan username.' : ''}</div>
     ${setup && !me.setup_allowed ? '' : `<button class="btn" type="submit" style="width:100%;padding:11px">${setup ? 'Create account & log in' : 'Log in'}</button>`}
     <p class="kpi-desc" style="margin-top:14px;text-align:center">Data member bersifat pribadi. Jangan bagikan akun.</p></form>`;
   document.querySelectorAll('.auth-wrap').forEach(x => x.remove());
   document.body.appendChild(box);
   const f = $('#auth-form');
+  const eye = $('#auth-eye', f);
+  if (eye) eye.onclick = () => { const p = f.elements.password, show = p.type === 'password'; p.type = show ? 'text' : 'password'; eye.textContent = show ? 'Hide' : 'Show'; eye.setAttribute('aria-pressed', show); };
   f.onsubmit = async e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(f));

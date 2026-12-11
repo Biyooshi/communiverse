@@ -357,6 +357,15 @@ body.auth-mode .shell { display: none; }
 .fld { display: block; font-size: 12.5px; font-weight: 700; color: var(--ink-2); margin: 12px 0 0; }
 .fld .input, .fld .select { width: 100%; margin-top: 6px; }
 .auth-err { color: var(--bad); font-size: 13px; font-weight: 600; min-height: 20px; margin: 12px 0 8px; }
+.auth-google { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; font-weight: 600; text-decoration: none; }
+.auth-google:hover { border-color: var(--brand); }
+.auth-google svg { width: 18px; height: 18px; }
+.auth-or { display: flex; align-items: center; gap: 12px; margin: 16px 0; font-size: 11.5px; opacity: .6; }
+.auth-or::before, .auth-or::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+.auth-pw { position: relative; display: block; }
+.auth-pw .input { width: 100%; padding-right: 62px; }
+.auth-pw button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--brand); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 6px; }
+.auth-keep { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
 .user-box { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .user-box .icon-btn { width: 32px; height: 32px; }
 
@@ -586,3 +595,7 @@ pre.code { background: var(--surface-3); padding: 8px 12px; border-radius: 8px; 
 .tour-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .tour-menu button:hover, .tour-menu button:focus-visible { background: var(--surface-3); }
 @media (prefers-reduced-motion: reduce) { .tour-hole { transition: none; } }
+.auth-card .lead { margin-bottom: 18px; max-width: none; }
+.auth-card > .btn { display: flex; justify-content: center; }
+.auth-card .auth-pw { margin-top: 6px; }
+.auth-card .auth-pw .input { margin: 0; }
