@@ -408,7 +408,7 @@ function renderNav(active) {
   let html = '', grp = '';
   for (const r of ROUTES.filter(r => (r.id !== 'users' || can('users')) && (!window.CV_ANON || PUBLIC_PAGES.includes(r.id)))) {
     if (r.group !== grp) { grp = r.group; html += `<div class="nav-group">${grp}</div>`; }
-    const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev') && r.id === 'events');  // section pages share their parent's id
+    const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev' || active === 'sheet') && r.id === 'events');  // section pages share their parent's id
     const cnt = null;
     html += `<a class="nav-item ${on ? 'active' : ''}" href="#/${r.id}">${icon(r.icon)}<span>${r.label}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`;
   }
@@ -439,7 +439,7 @@ async function route() {
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
-    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
+    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     scrollTo({ top: 0 });
     tourAfterRoute();
@@ -524,6 +524,7 @@ async function pageOverview(view) {
     return;
   }
   const acts = [];
+  const next = hasSheets() ? (await sheetEvents()).events.filter(e => e.upcoming) : [];
   const evs = (await api('/api/events')).events;
   const K = known(ms);
   renderNav('overview');
@@ -542,6 +543,7 @@ async function pageOverview(view) {
   view.innerHTML = `
   ${pageHead(`Report · ${esc(r.label)}`, `${ORG.short} Community Overview`, admin() ? `Kondisi komunitas ${ORG.name} periode ${esc(r.label)}: seberapa sehat, seberapa aktif, dan siapa saja yang perlu diperhatikan. Data dihitung hingga akhir bulan.` : `Kondisi komunitas ${ORG.name} periode ${esc(r.label)} yang dikelola Communiverse: kesehatan komunitas, pertumbuhan member, keterlibatan per segmen, dan performa event.`)}
 
+  ${next.length ? `<div style="margin-bottom:16px">${callout(`<strong>Event berikutnya:</strong> ${next.map(e => `<a class="link" href="#/sheet/${esc(e.gid)}">${esc(e.name)}</a> · ${tgl(e.date)} · ${e.rows} pendaftar`).join(' &nbsp;|&nbsp; ')}`)}</div>` : ''}
   ${r.recalculated ? `<div style="margin-bottom:16px">${callout(r.recalculated, 'warn')}</div>` : ''}
   <div class="hero">
     <div><div id="g-chs" style="height:230px"></div></div>
@@ -1284,8 +1286,63 @@ async function pageSegments(view) {
 // =====================================================================
 // EVENT
 // =====================================================================
+// Activities straight from the Master Event sheet: always read fresh, shown whatever report month is picked
+const hasSheets = () => !!S.meta?.live && !window.DemoEvents;
+const sheetEvents = () => api('/api/sheet-events', { method: 'GET' });
+const jam = iso => (iso || '').slice(11, 19) || '—';
+const stampHtml = checked => `Spreadsheet terakhir dibaca pukul <b id="sheet-stamp">${jam(checked)}</b>`;
+
+function sheetCard(e) {
+  const mine = e.registrants.filter(r => r.id).length, ok = k => e.registrants.filter(r => r[k] === true).length;
+  return `<a class="card" href="#/sheet/${esc(e.gid)}" style="display:block;color:inherit;text-decoration:none"><div class="card-head"><div><div class="card-title">${esc(e.name)}</div><div class="card-sub">${tgl(e.date)}</div></div><span class="chip ${e.upcoming ? 'good' : ''}">${e.upcoming ? 'Upcoming' : 'Held'}</span></div>
+    <div style="font-size:26px;font-weight:800" class="num">${fmt(e.rows)} <small class="muted" style="font-size:13px">pendaftar</small></div>
+    <div class="kpi-desc">${mine} member ${esc(ORG.short)} · ${ok('qualified')} qualified · ${ok('confirmed')} confirmed${e.upcoming ? '' : ` · ${ok('attended')} hadir`}</div></a>`;
+}
+
+function sheetSection(SE) {
+  const coming = SE.events.filter(e => e.upcoming), held = SE.events.filter(e => !e.upcoming);
+  return `<section class="section" style="margin-top:0">${sectionHead('Upcoming Events', `Langsung dari spreadsheet Master Event, dibaca setiap ${SE.every} detik. ${stampHtml(SE.checked)}.`, can('import') ? `<button class="btn ghost" type="button" id="sheet-now">${icon('upload')} Sync now</button>` : '')}
+    ${(SE.errors || []).map(x => callout(`<strong>Perubahan sheet belum diterapkan.</strong> ${esc(x)}`, 'warn', 'alert')).join('')}
+    ${coming.length ? `<div class="grid g3">${coming.map(sheetCard).join('')}</div>` : empty('No upcoming event in the sheet', 'Event baru muncul di sini kalau nama tabnya memuat tanggal, mis. "Webinar X 15 Jan".')}</section>
+    ${held.length ? `<section class="section">${sectionHead('Held Since the Last Report', 'Event setelah laporan Oktober. Kehadiran dihitung ke poin kalau tab-nya sudah menandai kolom Attend.')}<div class="grid g3">${held.map(sheetCard).join('')}</div></section>` : ''}`;
+}
+
+function bindSheetNow() {
+  const b = $('#sheet-now');
+  if (b) b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Membaca spreadsheet…';
+    try { await api('/api/sheet-events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); resetData(); await loadMeta(); await route(); toast('Sudah sama dengan spreadsheet'); }
+    catch (err) { toast(err.message); b.disabled = false; b.textContent = 'Sync now'; }
+  };
+}
+
+async function pageSheetEvent(view, gid) {
+  await members();
+  const SE = hasSheets() ? await sheetEvents() : { events: [] };
+  const e = SE.events.find(x => x.gid === gid);
+  if (!e) { view.innerHTML = empty('Event not found', 'Tab event ini tidak ada lagi di spreadsheet.'); return; }
+  setCrumbs([['Activities', '#/events'], [e.name, '']]);
+  const n = k => e.registrants.filter(r => r[k] === true).length, mine = e.registrants.filter(r => r.id).length;
+  const mark = v => v === true ? '<span class="chip good">Ya</span>' : v === false ? '<span class="muted">Belum</span>' : '<span class="muted">—</span>';
+  view.innerHTML = `${pageHead(e.upcoming ? 'Upcoming Event' : 'Event', esc(e.name), `${tgl(e.date)}. ${stampHtml(SE.checked)}.`, can('import') ? `<button class="btn ghost" type="button" id="sheet-now">${icon('upload')} Sync now</button>` : '')}
+    <div class="grid g4">
+      ${kpi({ label: 'Registrants', value: fmt(e.rows), ico: 'users', desc: `${mine} cocok dengan member ${esc(ORG.short)}` })}
+      ${kpi({ label: 'Qualified', value: fmt(n('qualified')), ico: 'check', color: 'var(--good)', desc: 'Kolom Qualified di sheet' })}
+      ${kpi({ label: 'Confirmed', value: fmt(n('confirmed')), ico: 'check', desc: 'Kolom Confirmed Attend' })}
+      ${kpi({ label: 'Attended', value: fmt(n('attended')), ico: 'calendar', desc: 'Kolom Attend' })}
+    </div>
+    <section class="section">${sectionHead('Registrant List', 'Urutan sama dengan spreadsheet.')}
+      ${table([{ t: 'Name' }, { t: 'In member data' }, { t: 'Answer in the form' }, { t: 'Registered' }, { t: 'Qualified' }, { t: 'Confirmed' }, { t: 'Attend' }],
+        e.registrants.map(r => [r.id ? `<a class="link" href="#/member/${esc(r.id)}">${esc(r.name || '—')}</a>` : `<b>${esc(r.name || '—')}</b>`,
+          r.id ? '<span class="chip good">Member</span>' : '<span class="chip">Belum</span>', esc(r.answer || '—'), r.submitted ? tgl(r.submitted) : '—', mark(r.qualified), mark(r.confirmed), mark(r.attended)]))}
+    </section>`;
+  bindSheetNow();
+}
+
 async function pageEvents(view) {
   await members();
+  const SE = hasSheets() ? await sheetEvents() : null;
+  const sheet = SE ? sheetSection(SE) : '';
   const ev = await api('/api/events');
   const o = await api('/api/overview');
   const AE = await api('/api/app-events');
@@ -1296,12 +1353,13 @@ async function pageEvents(view) {
   const managed = `<section class="section" style="margin-top:0">${sectionHead('Activities Managed in the App', 'Event baru beserta checklist persiapan, pendaftar (approve / decline), dan kontributornya. Klik kartu untuk membuka detail.', '')}
     ${AE.events.length ? `<div class="grid g3">${AE.events.map(appEventCard).join('')}</div>` : empty('No activities managed in the app yet', AE.can_write ? 'Klik <b>Add activity</b> untuk membuat event baru lengkap dengan checklist persiapannya.' : 'Tim Communiverse belum menambahkan event baru.', 'calendar')}</section>`;
   const bindAdd = () => { const b = $('#ev-add'); if (b) b.onclick = () => openEventModal(AE); };
-  if (!E.length) { view.innerHTML = pageHead('Activities', `${ORG.short} Activities`, '', addBtn) + managed; bindAdd(); return; }
+  if (!E.length) { view.innerHTML = pageHead('Activities', `${ORG.short} Activities`, '', addBtn) + sheet + managed; bindAdd(); bindSheetNow(); return; }
   const reg = E.reduce((s, e) => s + e.reg, 0), att = E.reduce((s, e) => s + e.att, 0);
   const fb = E.filter(e => e.feedback);
   view.innerHTML = `
   ${pageHead('Cumulative', `${ORG.short} Activities`, `${E.length} event sejak ${tgl(E[0].date)}. Lihat tingkat kehadiran setiap event dan buka detailnya untuk melihat kontributor, feedback, dan peserta.`, addBtn)}
-  ${managed}
+  ${sheet}
+  ${sheet ? managed.replace('style="margin-top:0"', '') : managed}
   <h2 class="sub-title">${KULA ? /*own<*/'Activity recap from monthly reports'/*>own*/ : 'Activity recap'}</h2>
   <div class="grid g4">
     ${kpi({ label: 'Total activities', value: E.length, ico: 'calendar', desc: `${tgl(E[0].date)} – ${tgl(E[E.length - 1].date)}` })}
@@ -1314,10 +1372,10 @@ async function pageEvents(view) {
   <section class="section">${sectionHead('Attendance Rate per Activity', 'Persentase pendaftar yang benar-benar hadir.')}
     <div class="card"><div id="c-sr" class="chart short"></div></div></section>
   ${fb.length ? `<section class="section">${sectionHead('Participant Feedback', 'Rata-rata penilaian peserta (skala 1–5) untuk event bulan ini.')}<div class="card"><div id="c-fb" class="chart"></div><div class="legend">${fb.map((e, i) => `<span><i style="background:${['var(--seg-mkt)', 'var(--seg-hr)', 'var(--seg-bo)'][i % 3]}"></i>${esc(e.name)} (${e.feedback.n} responden)</span>`).join('')}</div></div><p class="kpi-desc" style="margin-top:8px">${esc(ev.feedback_note)}</p></section>` : ''}
-  ${admin() && ev.later?.length ? `<section class="section">${sectionHead('Activities After the Report Period', 'Pendaftaran yang sudah masuk di sheet Master Event untuk event November–Desember. Belum masuk hitungan poin periode ini.')}<div class="grid g3">${ev.later.map(x => { const ms = x.registrants.filter(r => r.id).map(r => S.byId[r.id]).filter(Boolean); return `<div class="card"><div class="card-head"><div><div class="card-title">${esc(x.name)}</div><div class="card-sub">${tgl(x.date)}</div></div><span class="kpi-ico">${icon('calendar')}</span></div><div style="font-size:22px;font-weight:800" class="num has-pop" ${pop(x.name, `${x.rows} pendaftar`, 'Member yang sudah mendaftar.', ms)}>${x.rows} <small class="muted" style="font-size:13px">pendaftar</small></div><div class="kpi-desc">${ms.length} di antaranya member ${ORG.short}</div></div>`; }).join('')}</div></section>` : ''}
+  ${!SE && admin() && ev.later?.length ? `<section class="section">${sectionHead('Activities After the Report Period', 'Pendaftaran yang sudah masuk di sheet Master Event untuk event November–Desember. Belum masuk hitungan poin periode ini.')}<div class="grid g3">${ev.later.map(x => { const ms = x.registrants.filter(r => r.id).map(r => S.byId[r.id]).filter(Boolean); return `<div class="card"><div class="card-head"><div><div class="card-title">${esc(x.name)}</div><div class="card-sub">${tgl(x.date)}</div></div><span class="kpi-ico">${icon('calendar')}</span></div><div style="font-size:22px;font-weight:800" class="num has-pop" ${pop(x.name, `${x.rows} pendaftar`, 'Member yang sudah mendaftar.', ms)}>${x.rows} <small class="muted" style="font-size:13px">pendaftar</small></div><div class="kpi-desc">${ms.length} di antaranya member ${ORG.short}</div></div>`; }).join('')}</div></section>` : ''}
   <section class="section">${sectionHead('All Activities', 'Diurutkan dari yang terbaru.')}<div class="grid g3">${[...E].reverse().map(eventCard).join('')}</div></section>
   <section class="section">${sectionHead('Notes', '')}${callout(esc(ev.event_note))}<div style="height:10px"></div>${callout(ev.interest_note_html, 'warn')}</section>`;
-  bindAdd();
+  bindAdd(); bindSheetNow();
   const t = T();
   const labels = E.map(e => tgl(e.date));
   const evKeys = {};
@@ -2706,7 +2764,7 @@ function tourPrefs() { try { return { auto: true, seen: {}, ...JSON.parse(store.
 const tourSave = p => store.set(tourKey(), JSON.stringify(p));
 function tourPage() {
   const { page, arg } = parseHash();
-  if (['member', 'event', 'ev'].includes(page)) return page;
+  if (['member', 'event', 'ev', 'sheet'].includes(page)) return page;
   return arg && TOURS[`${page}/${arg}`] ? `${page}/${arg}` : page;
 }
 const tourShown = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden' && r.right > 0 && r.left < innerWidth; };
@@ -2898,7 +2956,9 @@ async function watchSheets() {
   const check = async () => {
     if (document.hidden) return;
     try {
-      const v = (await api('/api/live')).version;
+      const live = await api('/api/live', { method: 'GET' });
+      const v = live.version, stamp = $('#sheet-stamp');
+      if (stamp) stamp.textContent = jam(live.checked);
       if (seen === null) seen = v;
       if (v === seen || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
       seen = v;
@@ -2908,6 +2968,6 @@ async function watchSheets() {
     } catch (e) { /* offline for a moment: try again next round */ }
   };
   check();
-  setInterval(check, 60_000);
+  setInterval(check, 20_000);
 }
 boot();
