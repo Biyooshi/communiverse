@@ -69,7 +69,7 @@ const S = { mode: store.get('cv-mode', 'admin'), period: store.get('cv-period', 
 // Client view — are read-only, except approving/declining event registrants. The server enforces the same rule.
 const admin = () => !window.CV_ANON;  // CV_ANON: public demo without the Admin bundle (anonymized snapshot)
 // what the signed-in role may change (server: auth.CAPS). Previewing the Client view drops to what a client may do.
-const ROLE_LABEL = { owner: 'Owner', developer: 'Developer', community_manager: 'Community Manager', community_officer: 'Community Officer', event_officer: 'Event Officer', client: 'Client', admin: 'Admin (legacy)' };
+const ROLE_LABEL = { owner: 'Owner', developer: 'Developer', community_manager: 'Community Manager', community_officer: 'Community Officer', event_officer: 'Event Officer', client: 'Client', admin: 'Admin' };
 const can = cap => (S.mode === 'client' ? ['decide'] : (S.user?.caps || [])).includes(cap);
 const canEdit = () => can('activities');
 
@@ -2463,13 +2463,13 @@ function showAuth(me = {}) {
       <label class="fld">Password<input class="input" type="password" name="password" required autocomplete="new-password" minlength="10" placeholder="minimal 10 karakter"></label>
       <label class="fld">Ulangi password<input class="input" type="password" name="password2" required autocomplete="new-password"></label>`
       : `<h1 style="font-size:22px">App not set up yet</h1><p class="lead" style="font-size:13.5px">Akun admin pertama hanya bisa dibuat dari komputer yang menjalankan server.</p>`)
-    : `<h1 style="font-size:22px">Log in</h1><p class="lead" style="font-size:13.5px">${me.expired ? 'Sesi kamu sudah berakhir. ' : ''}Masuk dengan akun yang diberikan admin Communiverse.</p>
+    : `<h1 style="font-size:22px">Log in</h1><p class="lead" style="font-size:13.5px">${me.expired ? 'Sesi kamu sudah berakhir. ' : ''}${me.google ? 'Masuk dengan Google, atau dengan username dari admin.' : 'Masuk dengan akun yang diberikan admin Communiverse.'}</p>
       ${me.google ? `<a class="auth-google" href="${esc(me.google)}"><svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.96 8.96 0 0 0 9 0 9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>Continue with Google</a>
       <div class="auth-or"><span>OR</span></div>` : ''}
       <label class="fld">Username<input class="input" name="username" required autocomplete="username" autofocus></label>
       <label class="fld">Password<span class="auth-pw"><input class="input" type="password" name="password" required autocomplete="current-password"><button type="button" id="auth-eye" aria-pressed="false">Show</button></span></label>
       <label class="auth-keep"><input type="checkbox" name="remember" value="1" checked> Keep me signed in for 30 days</label>`}
-    <div class="auth-err" id="auth-err" role="alert">${new URLSearchParams(location.search).get('login') === 'denied' ? 'Akun Google itu belum diizinkan. Pakai akun yang terdaftar, atau masuk dengan username.' : ''}</div>
+    <div class="auth-err" id="auth-err" role="alert">${new URLSearchParams(location.search).get('login') === 'denied' ? 'Login Google tidak berhasil, atau akun itu dinonaktifkan. Coba lagi, atau hubungi admin.' : ''}</div>
     ${setup && !me.setup_allowed ? '' : `<button class="btn" type="submit" style="width:100%;padding:11px">${setup ? 'Create account & log in' : 'Log in'}</button>`}
     <p class="kpi-desc" style="margin-top:14px;text-align:center">Data member bersifat pribadi. Jangan bagikan akun.</p></form>`;
   document.querySelectorAll('.auth-wrap').forEach(x => x.remove());
@@ -2497,11 +2497,11 @@ async function pageUsers(view) {
   const draw = data => {
     view.innerHTML = `
     ${pageHead('Operations', 'Users', 'Siapa saja yang bisa membuka aplikasi ini. Semua peran, termasuk Client, bisa melihat data komunitas. Yang membedakan adalah apa yang boleh diubah.')}
-    <div class="grid g-side">
+    <div style="display:flex;flex-direction:column;gap:16px">
       <div class="card"><div class="card-head"><div><div class="card-title">Accounts (${data.users.length})</div><div class="card-sub">Reset password atau menonaktifkan akun langsung mengakhiri semua sesi akun itu</div></div></div>
         ${table([{ t: 'Account' }, { t: 'Role' }, { t: 'Status' }, { t: 'Last login' }, { t: '' }], data.users.map(u => [
-          `<b>${esc(u.display_name)}</b><div class="kpi-desc">${esc(u.username)}${u.username === data.me ? ' · you' : ''}</div>`,
-          `<span class="chip ${u.role === 'client' ? '' : 'tier'}">${esc(ROLE_LABEL[u.role] || u.role)}</span>`,
+          `<b>${esc(u.display_name)}</b><div class="kpi-desc">${esc(u.username)}${u.google ? ` · Google: ${esc(u.google)}` : ''}${u.username === data.me ? ' · you' : ''}</div>`,
+          u.username === data.me ? `<span class="chip tier">${esc(ROLE_LABEL[u.role] || u.role)}</span>` : `<select class="select" data-role="${esc(u.username)}" aria-label="Role of ${esc(u.username)}">${Object.entries(ROLE_LABEL).map(([v, l]) => `<option value="${v}" ${v === u.role ? 'selected' : ''}>${l}</option>`).join('')}</select>`,
           u.active ? '<span class="chip good">Active</span>' : '<span class="chip bad">Inactive</span>',
           u.last_login ? esc(u.last_login.replace('T', ' ').slice(0, 16)) : '<span class="muted">never</span>',
           `<div style="display:flex;flex-direction:column;align-items:stretch;gap:6px;white-space:nowrap"><button class="btn sm ghost" data-reset="${esc(u.username)}">Reset password</button>${u.username === data.me ? '' : `<button class="btn sm ghost" data-active="${esc(u.username)}" data-to="${u.active ? 0 : 1}">${u.active ? 'Deactivate' : 'Activate'}</button>`}</div>`]))}</div>
@@ -2524,6 +2524,10 @@ async function pageUsers(view) {
       if (!pw) return;
       try { draw(await api(`/api/users/${encodeURIComponent(b.dataset.reset)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) })); toast('Password changed; sessions signed out'); }
       catch (err) { toast(err.message); }
+    });
+    $$('[data-role]', view).forEach(el => el.onchange = async () => {
+      try { draw(await api(`/api/users/${encodeURIComponent(el.dataset.role)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: el.value }) })); toast('Role updated'); }
+      catch (err) { toast(err.message); draw(data); }
     });
     $$('[data-active]', view).forEach(b => b.onclick = async () => {
       try { draw(await api(`/api/users/${encodeURIComponent(b.dataset.active)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active: b.dataset.to === '1' }) })); toast('Account status updated'); }
