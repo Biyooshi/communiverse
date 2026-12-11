@@ -11,8 +11,8 @@
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const ss = { get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) { } }, del: k => { try { sessionStorage.removeItem(k); } catch (e) { } } };
   const b64 = { to: u8 => btoa(String.fromCharCode(...u8)), from: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
-  const ADMIN_USER = { username: 'admin', display_name: 'Admin demo', role: 'admin' };
-  const CLIENT_USER = { username: 'demo', display_name: 'Demo publik', role: 'client' };
+  const ADMIN_USER = { username: 'communiverse-admin', display_name: 'Admin demo', role: 'admin' };
+  const CLIENT_USER = { username: 'communiverse-demo', display_name: 'Demo publik', role: 'client' };
 
   let bundle = null, unlocking = null;
   async function blob() { return new Uint8Array(await (await realFetch('api/admin.bin', { cache: 'no-cache' })).arrayBuffer()); }
@@ -96,7 +96,7 @@
       window.showAuth({});
       const f = document.getElementById('auth-form'); if (!f) return;
       const user = f.querySelector('input[name=username]');
-      if (user) { user.value = 'admin'; user.closest('label').style.display = 'none'; }
+      if (user) { user.value = 'communiverse-admin'; user.closest('label').style.display = 'none'; }
       f.querySelector('h1').textContent = 'Log in as Admin';
       f.querySelector('.lead').textContent = 'Masukkan kata sandi Admin demo. Data member dibuka di browser ini saja dan tetap hanya-baca.';
       f.querySelector('input[name=password]')?.focus();
