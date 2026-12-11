@@ -56,6 +56,7 @@ const ICONS = {
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   file: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8l-5-5Z"/><path d="M14 3v5h5"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+  edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
   up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', top: '<path d="M6 5h12"/><path d="m6 15 6-6 6 6"/>', bottom: '<path d="M6 19h12"/><path d="m6 9 6 6 6-6"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', rocket: '<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2"/><path d="M9 12a12 12 0 0 1 11-9 12 12 0 0 1-9 11l-2-2Z"/><path d="M9 12H5l3-4h4M12 15v4l4-3v-4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -378,7 +379,6 @@ const ROUTES = [
   { id: 'conversations', label: 'Topics', icon: 'chat', group: 'Analytics' },
   { id: 'events', label: 'Activities', icon: 'calendar', group: 'Analytics' },
   { id: 'report', label: 'Monthly Report', icon: 'book', group: 'Analytics' },
-  { id: 'meeting', label: 'Monthly Meeting', icon: 'calendar', group: 'Analytics' },
   { id: 'actions', label: 'Action Center', icon: 'check', group: 'Operations' },
   { id: 'data', label: 'Data & Sources', icon: 'database', group: 'Operations' },
   { id: 'users', label: 'Users', icon: 'user', group: 'Operations' },
@@ -387,7 +387,7 @@ const ROUTES = [
 // the public GitHub Pages demo without the Admin bundle only has anonymized snapshots of these pages
 const PUBLIC_PAGES = ['overview', 'events', 'event', 'ev', 'method'];
 // old links keep working: pages that became sections
-const REDIRECTS = { segments: '#/members/segments', tiers: '#/members/tiers', activate: '#/actions/engagement' };
+const REDIRECTS = { meeting: '#/report', segments: '#/members/segments', tiers: '#/members/tiers', activate: '#/actions/engagement' };
 // pages with many views: one section at a time, picked with buttons (owner feedback 29 Nov 2026)
 function sectionTabs(base, sections, active) {
   return `<div class="sec-tabs" role="tablist">${sections.map(x => `<a class="sec-tab ${x.id === active ? 'on' : ''}" role="tab" href="#/${base}${x.id === sections[0].id ? '' : `/${x.id}`}">${x.icon ? icon(x.icon) : ''}${esc(x.label)}${x.count != null ? `<span class="count">${x.count}</span>` : ''}</a>`).join('')}</div>`;
@@ -410,7 +410,7 @@ async function pageMembersHub(view, arg) {
 function parseHash() { const p = location.hash.replace(/^#\/?/, '').split('/'); return { page: p[0] || 'overview', arg: p[1] ? decodeURIComponent(p[1]) : null }; }
 function renderNav(active) {
   let html = '', grp = '';
-  for (const r of ROUTES.filter(r => (r.id !== 'users' || can('users')) && mayOpen(r.id) && (!['report', 'meeting'].includes(r.id) || hasTypes()) && (!window.CV_ANON || PUBLIC_PAGES.includes(r.id)))) {
+  for (const r of ROUTES.filter(r => (r.id !== 'users' || can('users')) && mayOpen(r.id) && (r.id !== 'report' || hasTypes()) && (!window.CV_ANON || PUBLIC_PAGES.includes(r.id)))) {
     if (r.group !== grp) { grp = r.group; html += `<div class="nav-group">${grp}</div>`; }
     const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev' || active === 'sheet' || active === 'types') && r.id === 'events');  // section pages share their parent's id
     const cnt = null;
@@ -431,7 +431,7 @@ function setCrumbs(parts) {
 
 // An account can be limited to some parts of the app (set on the Users page); the server refuses the rest as well
 const SECTION_LABEL = { overview: 'Overview', outlook: 'Outlook', members: 'Members', conversations: 'Topics', events: 'Activities', report: 'Monthly Report', actions: 'Action Center', data: 'Data & Sources', method: 'Methodology & Notes' };
-const sectionOf = page => page === 'member' ? 'members' : ['event', 'ev', 'sheet', 'types'].includes(page) ? 'events' : page === 'meeting' ? 'report' : page;
+const sectionOf = page => page === 'member' ? 'members' : ['event', 'ev', 'sheet', 'types'].includes(page) ? 'events' : page;
 const mayOpen = page => !S.user?.sections || !SECTION_LABEL[sectionOf(page)] || S.user.sections.includes(sectionOf(page));
 
 async function route() {
@@ -449,7 +449,7 @@ async function route() {
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
-    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, types: pageEventTypes, report: pageReport, meeting: pageMeeting, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
+    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, types: pageEventTypes, report: pageReport, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     scrollTo({ top: 0 });
     tourAfterRoute();
@@ -1378,78 +1378,225 @@ async function pageEventTypes(view) {
   draw(d.events);
 }
 
-// The monthly report as a document: the server builds it, so the page and the PDF are the same thing
+// Monthly Report: one page in the app, and a PDF in the slide format of the monthly meeting.
+// The server sends the month as data; what the team types in (targets, Instagram, insights, ...) is saved as they type.
+const RP_GROUPS = d => {
+  const seg = d.segments;
+  const perSeg = (key, a, b) => seg.map(s => ({ row: true, label: s, a: { path: `${key}|${s}|${a[0]}`, hint: a[1] }, b: b && { path: `${key}|${s}|${b[0]}`, hint: b[1] } }));
+  return [
+    { t: 'Tanggal meeting', to: 'rp-top', fields: [{ path: 'meet_date', label: 'Tanggal meeting', type: 'date' }] },
+    { t: 'Angka utama', to: 'rp-key', fields: [{ path: 'eligible', label: 'Eligible' }, { path: 'existing', label: 'Existing' }, { path: 'churned', label: 'Churned' }] },
+    { t: 'Target', to: 'rp-target', fields: d.targets.map((x, i) => ({ row: true, label: x.name, a: { path: `targets|${i}|actual`, hint: 'Capaian' }, b: { path: `targets|${i}|target`, hint: 'Target' } })) },
+    { t: `User ${ORG.product || 'produk'}`, to: 'rp-segment', fields: perSeg('mekari', ['n', 'Jumlah'], ['delta', 'Tambahan bulan ini']) },
+    { t: 'Enterprise dan C-level', to: 'rp-segment', fields: seg.map(s => ({ row: true, label: s, a: { path: `enterprise|${s}`, hint: 'Jumlah' } })) },
+    { t: 'Kalimat di bawah Health Score', to: 'rp-health', fields: [{ path: 'headline', label: 'Satu kalimat', area: 2 }] },
+    { t: 'Forecast member', to: 'rp-growth', fields: [{ path: 'forecast', label: 'Satu bulan per baris, mis. 2026-12 = 560', area: 3 }] },
+    { t: 'Instagram', to: 'rp-instagram', fields: [{ path: 'instagram', label: 'Tipe | Judul | Tanggal | Status, satu konten per baris', area: 4 }] },
+    { t: 'Insights', to: 'rp-notes', fields: [{ path: 'insights', label: 'Satu temuan per baris', area: 4 }] },
+    { t: 'Strategi bulan depan', to: 'rp-notes', fields: [{ path: 'strategy', label: 'Satu langkah per baris', area: 4 }] },
+  ];
+};
+const rpGet = (o, path) => path.split('|').reduce((x, k) => (x == null ? x : x[k]), o);
+function rpInput(f, d) {
+  const typed = rpGet(d.inputs, f.path), shown = rpGet(d.effective, f.path), v = x => x === null || x === undefined ? '' : x;
+  const attrs = `data-path="${esc(f.path)}" class="input rp-in ${v(typed) !== '' ? 'rp-set' : ''}" placeholder="${esc(f.area ? '' : v(shown))}" aria-label="${esc(f.label || f.hint || f.path)}"`;
+  // a text box starts with what the report shows now; it only counts as typed once changed
+  return f.area ? `<textarea ${attrs} data-eff="${esc(v(shown))}" rows="${f.area}">${esc(v(typed) !== '' ? v(typed) : v(shown))}</textarea>` : `<input ${attrs} type="${f.type || 'number'}" value="${esc(v(typed))}">`;
+}
+
+function reportPanel(d) {
+  const group = g => `<section class="rp-grp" data-to="${g.to}"><h3>${esc(g.t)}</h3>${g.fields.map(f => f.row
+    ? `<div class="rp-row"><span class="rp-lab">${esc(f.label)}</span>${rpInput({ ...f.a, label: `${f.label} ${f.a.hint}` }, d)}${f.b ? rpInput({ ...f.b, label: `${f.label} ${f.b.hint}` }, d) : '<span></span>'}</div>`
+    : `<label class="fld"><span>${esc(f.label)}</span>${rpInput(f, d)}</label>`).join('')}</section>`;
+  return `<aside class="rp-panel" id="rp-panel" aria-label="Isi data laporan">
+    <div class="rp-claude"><label for="rp-note">Minta Claude</label>
+      <textarea id="rp-note" class="input" rows="2" placeholder="Catatan untuk Claude, mis. tekankan retensi (boleh kosong)"></textarea>
+      <button type="button" class="btn sm" id="rp-draft">Susun kalimat, insight, dan strategi</button>
+      <p class="kpi-desc" id="rp-claude-msg">Hanya angka ringkasan yang dikirim, tanpa nama atau kontak member.</p></div>
+    <div class="rp-status" id="rp-save" role="status">Tersimpan otomatis</div>
+    ${RP_GROUPS(d).map(group).join('')}
+    <p class="kpi-desc">Kotak bergaris ungu menimpa angka resmi. Kosongkan kotaknya untuk kembali ke angka resmi.</p></aside>`;
+}
+
+const rpDelta = (now, before, unit = '') => before == null || now == null ? null : { dir: now > before ? 'up' : now < before ? 'down' : 'flat', text: `${now > before ? '+' : ''}${Math.round((now - before) * 10) / 10}${unit} vs ${before}` };
+
+function reportBody(d) {
+  const k = d.key, retention = k.retention ?? (k.eligible && k.existing != null ? Math.round(k.existing / k.eligible * 100) : null);
+  const sec = (id, title, desc, inner, right = '') => `<section class="section" id="${id}">${sectionHead(title, desc, right)}${inner}</section>`;
+  const none = (title, text) => `<div class="card">${empty(title, text)}</div>`;
+  const out = [];
+
+  out.push(sec('rp-key', `Angka utama per ${esc(d.label)}`, esc(k.source || ''), k.eligible == null && k.existing == null && k.churned == null
+    ? none('Belum ada angka utama', d.can_edit ? 'Isi Eligible, Existing, dan Churned di panel isian.' : 'Belum diisi tim.')
+    : `<div class="grid g4">${[
+      ['Eligible registrants', fmt(k.eligible), 'users', 'Lolos seleksi'], ['Total existing members', fmt(k.existing), 'check', 'Masih aktif'],
+      ['Retention rate', retention == null ? '—' : `${retention}`, 'spark', 'Existing dibagi eligible'], ['Churned', fmt(k.churned), 'user', 'Keluar komunitas']]
+      .map(([label, value, ico, desc], i) => kpi({ label, value, unit: i === 2 && retention != null ? '%' : '', ico, desc })).join('')}</div>`));
+
+  const hit = d.targets.filter(t => t.actual != null);
+  out.push(sec('rp-target', 'Target Jul sampai Nov', '', hit.length
+    ? `<div class="grid g4">${hit.map(t => { const p = t.target ? Math.round(t.actual / t.target * 100) : null; return `<div class="card kpi"><div class="kpi-label">${esc(t.name)}</div>
+        <div class="kpi-value num">${fmt(t.actual)}<small>/${fmt(t.target)}</small></div>${bar(p ?? 0, 100, p >= 100 ? 'var(--good)' : 'var(--brand)', true)}<div class="kpi-desc" style="margin-top:6px">${p == null ? '' : `${p}% dari target`}</div></div>`; }).join('')}</div>`
+    : none('Belum ada capaian target', d.can_edit ? 'Isi capaian di panel isian.' : 'Belum diisi tim.')));
+
+  if (d.chs.value != null && d.tiers.some(t => t.total)) {
+    const delta = rpDelta(d.chs.value, d.chs.prev), head = d.headline || [d.chs.status, d.chs.desc].filter(Boolean).join(': ');
+    out.push(sec('rp-health', 'Community health score', '', `<div class="card rp-health"><div class="rp-score num">${d.chs.value}</div><div><div class="card-title">${esc(head)}</div>
+      <div class="chips" style="margin:6px 0">${delta ? `<span class="delta ${delta.dir}">${delta.dir === 'up' ? '▲' : delta.dir === 'down' ? '▼' : '•'} ${esc(delta.text)} bulan lalu</span>` : ''}</div>
+      ${d.er.value != null ? `<div class="kpi-desc">Engagement rate kumulatif ${d.er.value}%: ${fmt(d.er.num)} dari ${fmt(d.er.den)} member aktif</div>` : ''}</div></div>
+      <div class="grid g4" style="margin-top:12px">${d.dimensions.map(x => `<div class="card kpi"><div class="kpi-label">${esc(x.name)} <span class="muted">bobot ${Math.round(x.weight * 100)}%</span></div><div class="kpi-value num">${x.value}</div>${bar(x.value, 100, x.color, true)}<div class="kpi-desc" style="margin-top:6px">${(x.detail || []).map(esc).join('<br>')}</div></div>`).join('')}</div>`));
+  }
+
+  if (d.growth.some(g => g.total)) {
+    out.push(sec('rp-growth', 'Pertumbuhan member', 'Member baru per bulan, dan total dari waktu ke waktu.', `<div class="grid g2"><div class="card"><div class="card-title">Member baru per bulan</div><div class="chart" id="rp-chart-new"></div></div><div class="card"><div class="card-title">Total member</div><div class="chart" id="rp-chart-total"></div></div></div>`));
+  }
+
+  if (d.tiers.some(t => t.total)) {
+    out.push(sec('rp-tier', 'Sebaran tier', '', `<div class="grid g-side"><div class="card"><div class="chart" id="rp-chart-tier"></div></div><div class="card">${table([{ t: 'Tier' }, { t: 'Kriteria (poin)', r: true }, { t: 'Member', r: true }], d.tiers.map(t => [esc(t.name), esc(t.criteria), fmt(t.total)]))}</div></div>`));
+  }
+
+  const stats = d.segment_stats;
+  if (stats.length) {
+    out.push(sec('rp-segment', 'Member per segmen', '', `<div class="grid g3">${d.segments.map(s => {
+      const x = stats.find(y => y.name === s) || {}, m = d.mekari[s] || {}, e = d.enterprise[s], w = d.wag[s];
+      const row = (l, v) => v == null ? '' : `<div class="rp-kv"><span>${l}</span><b class="num">${v}</b></div>`;
+      return `<div class="card"><div class="card-head"><div class="card-title">${esc(s)}</div><span class="chip ${segCls(s)}">${esc(s)}</span></div>
+        <div class="kpi-value num">${fmt(w ?? x.now)}<small>member</small></div>${row('Baru bulan ini', x.new)}${row('Churn bulan ini', x.churn)}${row('Hadir event', x.event_pct == null ? null : `${x.event_pct}%`)}${row('Aktif di WhatsApp', x.wa_pct == null ? null : `${x.wa_pct}%`)}
+        ${row(`User ${esc(ORG.product || 'produk')}`, m.n == null ? null : `${m.n}${m.delta ? ` (${m.delta > 0 ? '+' : ''}${m.delta})` : ''}`)}${row('Enterprise dan C-level', e)}</div>`; }).join('')}</div>`));
+  }
+
+  const ev = d.events, reg = ev.reduce((a, e) => a + e.reg, 0), att = ev.reduce((a, e) => a + e.att, 0);
+  out.push(sec('rp-events', `Event ${esc(d.label)}`, ev.length ? `${ev.length} event, ${fmt(reg)} pendaftar, ${fmt(att)} hadir.` : '', ev.length
+    ? table([{ t: 'Event' }, { t: 'Tanggal' }, { t: 'Pendaftar', r: true }, { t: 'Hadir', r: true }, { t: 'Kehadiran', r: true }], ev.map(e => [esc(e.name), tgl(e.date), fmt(e.reg), fmt(e.att), e.reg ? `${Math.round(e.att / e.reg * 100)}%` : '—']))
+    : none('Tidak ada event bulan ini', '')));
+
+  if (d.top.length) {
+    out.push(sec('rp-top10', 'Top 10 member berdasarkan skor engagement', '', table([{ t: '#', r: true }, { t: 'Nama' }, { t: 'Segmen' }, { t: 'Event', r: true }, { t: 'Pesan WA', r: true }, { t: 'Skor', r: true }, { t: 'Tier' }],
+      d.top.map((m, i) => [i + 1, `<b>${esc(m.name)}</b>`, esc(m.segment), m.events, m.wa, m.score, esc(m.tier)]))));
+  }
+  if (d.segments.some(s => (d.near[s] || []).length)) {
+    out.push(sec('rp-near', 'Kandidat naik ke Engaged', 'Observer dengan poin tertinggi di tiap segmen.', `<div class="grid g3">${d.segments.map(s => `<div class="card"><div class="card-title">${esc(s)}</div>${table([{ t: 'Nama' }, { t: 'Poin', r: true }], (d.near[s] || []).slice(0, 8).map(([n, p]) => [esc(n), p]))}</div>`).join('')}</div>`));
+  }
+  if (d.contributors.length) {
+    out.push(sec('rp-people', 'Kontributor', 'MC, speaker, dan moderator periode ini.', table([{ t: 'Nama' }, { t: 'Segmen' }, { t: 'Peran' }, { t: 'Acara' }, { t: 'Tanggal' }],
+      d.contributors.map(c => [`<b>${esc(c.name)}</b>`, esc(c.segment), esc(c.role), esc(c.event), tgl(c.date)]))));
+  }
+  if (d.churned.length) {
+    out.push(sec('rp-churn', 'Member yang churn', `${d.churned.length} member dengan tanggal keluar sampai bulan ini.`, table([{ t: 'Nama' }, { t: 'Perusahaan' }, { t: 'Tanggal keluar' }], d.churned.map(c => [`<b>${esc(c.name)}</b>`, esc(c.company || '—'), tgl(c.date)]))));
+  }
+  out.push(sec('rp-instagram', 'Instagram delivery', '', d.instagram.length
+    ? table([{ t: 'Tipe' }, { t: 'Judul' }, { t: 'Tanggal' }, { t: 'Status' }], d.instagram.map(p => [esc(p.type), esc(p.title), tgl(p.date), esc(p.status)]))
+    : none('Belum ada konten Instagram', d.can_edit ? 'Isi di panel isian.' : 'Belum diisi tim.')));
+
+  if (d.insights.length || d.strategy.length || d.notes.length || d.month_note) {
+    const list = l => `<ul class="rp-list">${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    out.push(sec('rp-notes', 'Insights dan strategi', '', `<div class="grid g2">${d.insights.length ? `<div class="card"><div class="card-title">Insights</div>${list(d.insights)}</div>` : ''}${d.strategy.length ? `<div class="card"><div class="card-title">Strategi bulan depan</div>${list(d.strategy)}</div>` : ''}</div>
+      ${d.month_note || d.notes.length ? `<div class="card" style="margin-top:12px">${d.month_note ? `<div class="rp-note">${d.month_note}</div>` : ''}${d.notes.length ? `<ul class="rp-list">${d.notes.map(n => `<li>${n}</li>`).join('')}</ul>` : ''}</div>` : ''}`));
+  }
+  if (d.comparison.length) {
+    out.push(sec('rp-compare', `${esc(d.prev_label || 'Bulan lalu')} dan ${esc(d.label)}`, '', table([{ t: 'Metrik' }, { t: d.prev_label || 'Bulan lalu', r: true }, { t: 'Bulan ini', r: true }, { t: 'Selisih', r: true }, { t: 'Catatan' }],
+      d.comparison.map(c => [esc(c.metric), esc(c.prev), esc(c.now), `<span class="${c.dir === 'up' ? 'up' : c.dir === 'down' ? 'down' : ''}">${esc(c.delta)}</span>`, esc(c.note)]))));
+  }
+  return out.join('');
+}
+
+function reportCharts(d) {
+  const t = T();
+  if ($('#rp-chart-new')) {
+    const months = d.growth.slice(-16), names = months.map(g => monthLabel(g.month));
+    mountChart($('#rp-chart-new'), baseOpt({
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } }, legend: { top: 0, textStyle: { color: t.ink2 }, icon: 'circle' }, grid: { left: 8, right: 8, top: 36, bottom: 8, containLabel: true },
+      xAxis: axisCat(names, { axisLabel: { color: t.muted, fontSize: 11, interval: 0, rotate: 45 } }), yAxis: axisVal(),
+      series: d.segments.map(s => ({ name: s, type: 'bar', stack: 'new', barMaxWidth: 22, itemStyle: { color: t.seg[s], borderColor: t.surface, borderWidth: 1 }, data: months.map(g => g[s] || 0) })),
+    }));
+    let run = 0;
+    const all = d.growth.map(g => (run += g.total)), labels = d.growth.map(g => monthLabel(g.month)), fc = Object.keys(d.forecast).sort();
+    const cats = [...new Set([...d.growth.map(g => g.month), ...fc])].sort();
+    const total = Object.fromEntries(d.growth.map((g, i) => [g.month, all[i]]));
+    mountChart($('#rp-chart-total'), baseOpt({
+      tooltip: { trigger: 'axis' }, legend: { top: 0, textStyle: { color: t.ink2 }, icon: 'circle' }, grid: { left: 8, right: 16, top: 36, bottom: 8, containLabel: true },
+      xAxis: axisCat(cats.map(monthLabel), { axisLabel: { color: t.muted, fontSize: 11, interval: 'auto' } }), yAxis: axisVal(),
+      series: [{ name: 'Total member', type: 'line', smooth: true, showSymbol: false, lineStyle: { width: 3, color: t.brand }, itemStyle: { color: t.brand }, data: cats.map(m => total[m] ?? null) },
+        ...(fc.length ? [{ name: 'Forecast', type: 'line', smooth: true, showSymbol: false, lineStyle: { width: 2, type: 'dashed', color: t.warn }, itemStyle: { color: t.warn }, data: cats.map(m => d.forecast[m] ?? null) }] : [])],
+    }));
+  }
+  if ($('#rp-chart-tier')) {
+    const tiers = [...d.tiers].reverse();
+    mountChart($('#rp-chart-tier'), baseOpt({
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } }, legend: { top: 0, textStyle: { color: t.ink2 }, icon: 'circle' }, grid: { left: 8, right: 40, top: 36, bottom: 8, containLabel: true },
+      xAxis: axisVal({ show: false }), yAxis: axisCat(tiers.map(x => x.name)),
+      series: [...d.segments.map(s => ({ name: s, type: 'bar', stack: 'tier', barWidth: 24, itemStyle: { color: t.seg[s], borderColor: t.surface, borderWidth: 2, borderRadius: 4 }, data: tiers.map(x => x.counts[s]) })),
+        { type: 'bar', stack: 'tier', data: tiers.map(() => 0), tooltip: { show: false }, silent: true, label: { show: true, position: 'right', formatter: p => fmt(tiers[p.dataIndex].total), color: t.ink, fontWeight: 700 } }],
+    }));
+  }
+}
+
 async function pageReport(view) {
-  const d = await api('/api/monthly-report');
+  let d = await api('/api/monthly-report');
   setCrumbs([['Monthly Report', '#/report']]);
-  if (!d.html) { view.innerHTML = `${pageHead('Monthly', 'Monthly Report', '')}${empty('Belum ada data bulanan', 'Report terisi setelah data diunggah.')}`; return; }
+  if (d.empty) { view.innerHTML = `${pageHead('Monthly', 'Monthly Report', '')}${empty('Belum ada data bulanan', 'Report terisi setelah data diunggah.')}`; return; }
   const link = `/api/monthly-report/pdf?mode=${S.mode}&period=${encodeURIComponent(S.period || '')}`;
-  const picker = `<select class="select" id="rpt-month" aria-label="Bulan report">${$('#period').innerHTML}</select>`;
-  view.innerHTML = `${pageHead('Monthly', 'Monthly Report', `Report ${esc(d.label)}.`, picker + (d.pdf ? ` <a class="btn" id="rpt-pdf" href="${link}" download>${icon('upload')} Export PDF</a>` : ''))}
-    <div class="card" style="padding:0;overflow:hidden">${d.html}</div>`;
-  $('#rpt-month').value = $('#period').value;
-  $('#rpt-month').onchange = e => { const top = $('#period'); top.value = e.target.value; top.dispatchEvent(new Event('change')); };
-  if ($('#rpt-pdf')) $('#rpt-pdf').onclick = () => toast('Menyiapkan PDF, tunggu beberapa detik…');
-}
-
-// The Monthly Meeting slides, in the team's own format. The server draws them, so the page and the PDF are the same.
-async function pageMeeting(view) {
-  const d = await api('/api/meeting-deck');
-  setCrumbs([['Monthly Meeting', '#/meeting']]);
-  if (!d.html) { view.innerHTML = `${pageHead('Monthly', 'Monthly Meeting', '')}${empty('Belum ada data bulanan', 'Slide terisi setelah data diunggah.')}`; return; }
-  const link = `/api/meeting-deck/pdf?mode=${S.mode}&period=${encodeURIComponent(S.period || '')}`;
-  const picker = `<select class="select" id="mt-month" aria-label="Bulan meeting">${$('#period').innerHTML}</select>`;
-  view.innerHTML = `${pageHead('Monthly', 'Monthly Meeting', `Slide ${esc(d.label)}, ${d.slides} halaman.`, picker + (d.pdf ? ` <a class="btn" id="mt-pdf" href="${link}" download>${icon('upload')} Export PDF</a>` : ''))}
-    ${d.missing.length ? callout(`<strong>Perlu dilengkapi:</strong> ${d.missing.map(esc).join(' · ')}.${d.can_edit ? ' Isi di bawah, lalu Simpan.' : ''}`) : ''}
-    ${d.can_edit ? meetingForm(d) : ''}
-    <div style="margin-top:16px">${d.html}</div>`;
-  $('#mt-month').value = $('#period').value;
-  $('#mt-month').onchange = e => { const top = $('#period'); top.value = e.target.value; top.dispatchEvent(new Event('change')); };
-  if ($('#mt-pdf')) $('#mt-pdf').onclick = () => toast('Menyiapkan PDF, tunggu beberapa detik…');
-  if (d.can_edit) bindMeetingForm(view, d);
-}
-
-function meetingForm(d) {
-  const own = d.inputs, now = d.effective, v = x => x === null || x === undefined ? '' : x;
-  const field = (name, label, value, hint, type = 'number') => `<label class="fld"><span>${label}</span><input class="input" type="${type}" name="${name}" value="${esc(v(value))}" placeholder="${esc(v(hint))}"></label>`;
-  const area = (name, label, hint) => `<label class="fld" style="display:block;margin-top:10px"><span>${label}</span><textarea class="input" name="${name}" rows="4" style="width:100%;font-weight:400" placeholder="${esc(now[name] || hint)}">${esc(v(own[name]))}</textarea></label>`;
-  const row = html => `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">${html}</div>`;
-  return `<details class="card" id="mt-edit" style="margin-top:12px"><summary class="card-title" style="cursor:pointer">Isi slide (target, Instagram, judul, insight)</summary>
-    <form id="mt-form">
-    <p class="kpi-desc" style="margin-top:8px">Kolom kosong memakai angka bawaan (terlihat samar di kolom). Isian tersimpan per bulan.</p>
-    ${row(field('meet_date', 'Tanggal meeting', own.meet_date, '', 'date') + ['eligible', 'existing', 'churned'].map(k => field(k, { eligible: 'Eligible registrants', existing: 'Existing members', churned: 'Churned' }[k], own[k], d.key[k])).join(''))}
-    ${d.targets.map((n, i) => row(field(`ta${i}`, `${n}: capaian`, own.targets?.[i]?.actual, now.targets[i].actual) + field(`tt${i}`, 'target', own.targets?.[i]?.target, now.targets[i].target))).join('')}
-    ${d.segments.map((s, i) => row(field(`mn${i}`, `${esc(s)}: user ${esc(ORG.product || 'produk')}`, own.mekari?.[s]?.n, now.mekari[s].n) + field(`md${i}`, 'tambahan bulan ini', own.mekari?.[s]?.delta, now.mekari[s].delta) + field(`en${i}`, 'Enterprise / C-Level', own.enterprise?.[s], now.enterprise[s]))).join('')}
-    ${area('headline', 'Kalimat di bawah Health Score', 'Developing — …')}
-    ${area('instagram', 'Instagram (satu konten per baris: Tipe | Judul | Tanggal | Status)', 'Reels | Judul konten | 2026-11-06 | On-Time')}
-    ${area('forecast', 'Forecast total member (satu bulan per baris)', '2026-11 = 550')}
-    ${area('insights', 'Insights & Highlights (satu per baris)', '')}
-    ${area('strategy', 'Upcoming Strategy (satu per baris)', '')}
-    ${row(`<button type="submit" class="btn">Simpan</button><button type="button" class="btn ghost" id="mt-draft">Buat draf dengan Claude</button>`)}
-    <p class="kpi-desc" id="mt-note" style="margin-top:6px">Draf mengisi judul, insight, dan strategi. Hanya angka ringkasan yang dikirim ke Claude, tanpa nama atau kontak member. Periksa dulu, baru Simpan.</p>
-    </form></details>`;
-}
-
-function bindMeetingForm(view, d) {
-  const form = $('#mt-form'), get = n => form.elements[n].value.trim(), post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  form.onsubmit = async ev => {
-    ev.preventDefault();
-    const inputs = { meet_date: get('meet_date'), eligible: get('eligible'), existing: get('existing'), churned: get('churned'),
-      targets: d.targets.map((_, i) => ({ actual: get(`ta${i}`), target: get(`tt${i}`) })),
-      mekari: Object.fromEntries(d.segments.map((s, i) => [s, { n: get(`mn${i}`), delta: get(`md${i}`) }])),
-      enterprise: Object.fromEntries(d.segments.map((s, i) => [s, get(`en${i}`)])),
-      headline: get('headline'), instagram: get('instagram'), forecast: get('forecast'), insights: get('insights'), strategy: get('strategy') };
-    try { await post('/api/meeting-deck', { inputs }); S.cache.clear(); toast('Isi slide disimpan'); await pageMeeting(view); }
-    catch (err) { $('#mt-note').textContent = err.message; toast(err.message); }
+  const picker = `<select class="select" id="rp-month" aria-label="Bulan report">${$('#period').innerHTML}</select>`;
+  const actions = `${picker}${d.can_edit ? ` <button type="button" class="btn ghost" id="rp-edit" aria-pressed="false">${icon('edit')} Isi data laporan</button>` : ''}${d.pdf ? ` <a class="btn" id="rp-pdf" href="${link}" download>${icon('upload')} Export PDF</a>` : ''}`;
+  view.innerHTML = `${pageHead('Monthly', 'Monthly Report', `<span id="rp-lead"></span>`, `<div class="rp-actions">${actions}</div>`)}
+    <div id="rp-miss"></div><div class="rp-wrap" id="rp-wrap"><div id="rp-side"></div><div id="rp-body"></div></div>`;
+  const draw = () => {
+    disposeCharts();
+    $('#rp-lead').textContent = `Laporan ${d.label}. Export PDF membuat ${d.slides} slide dengan format Monthly Meeting.`;
+    $('#rp-miss').innerHTML = d.can_edit && d.missing.length ? callout(`<strong>Belum masuk PDF karena datanya kosong:</strong> ${d.missing.map(esc).join(', ')}.`) : '';
+    $('#rp-body').innerHTML = reportBody(d); reportCharts(d);
   };
-  $('#mt-draft').onclick = async ev => {
-    const button = ev.currentTarget;
-    button.disabled = true; $('#mt-note').textContent = 'Claude sedang menyusun draf…';
+  draw();
+  $('#rp-month').value = $('#period').value;
+  $('#rp-month').onchange = e => { const top = $('#period'); top.value = e.target.value; top.dispatchEvent(new Event('change')); };
+  if ($('#rp-pdf')) $('#rp-pdf').onclick = () => toast('Menyiapkan PDF, tunggu beberapa detik…');
+  if (!d.can_edit) return;
+  $('#rp-edit').onclick = ev => {
+    const open = $('#rp-wrap').classList.toggle('editing'); ev.currentTarget.setAttribute('aria-pressed', open);
+    $('#rp-side').innerHTML = open ? reportPanel(d) : ''; if (open) bindReportPanel(d, async () => { S.cache.clear(); const y = scrollY; d = await api('/api/monthly-report'); draw(); scrollTo(0, y); });
+    setTimeout(() => CHARTS.forEach(c => c.resize()), 50);
+  };
+}
+
+function bindReportPanel(d, redraw) {
+  const panel = $('#rp-panel'), say = t => { $('#rp-save').textContent = t; };
+  const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const collect = () => {
+    const inputs = { targets: d.targets.map(() => ({})), mekari: {}, enterprise: {} };
+    panel.querySelectorAll('[data-path]').forEach(el => {
+      const p = el.dataset.path.split('|'); let o = inputs;
+      for (const k of p.slice(0, -1)) o = o[k] ??= {};
+      const text = el.value.trim();
+      o[p[p.length - 1]] = el.dataset.eff !== undefined && text === el.dataset.eff.trim() ? '' : text;
+    });
+    return inputs;
+  };
+  let timer = null, busy = false, again = false;
+  const save = async () => {
+    if (busy) { again = true; return; }
+    busy = true; say('Menyimpan…');
+    try { await post('/api/monthly-report', { inputs: collect() }); await redraw(); say('Tersimpan'); }
+    catch (err) { say(err.message); }
+    busy = false;
+    if (again) { again = false; save(); }
+  };
+  panel.addEventListener('input', ev => { if (!ev.target.matches('[data-path]')) return; ev.target.classList.toggle('rp-set', ev.target.value.trim() !== ''); say('Mengetik…'); clearTimeout(timer); timer = setTimeout(save, 800); });
+  let last = '';
+  panel.addEventListener('focusin', ev => {   // the field you click shows the part of the report it feeds
+    const g = ev.target.closest('.rp-grp'); if (!g || g.dataset.to === last) return;
+    last = g.dataset.to; document.getElementById(last)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+  $('#rp-draft').onclick = async ev => {
+    const button = ev.currentTarget, msg = $('#rp-claude-msg');
+    button.disabled = true; msg.textContent = 'Claude sedang menyusun…';
     try {
-      const r = await post('/api/meeting-deck/draft', {});
-      form.elements.headline.value = r.headline; form.elements.insights.value = r.insights.join('\n'); form.elements.strategy.value = r.strategy.join('\n');
-      $('#mt-note').textContent = 'Draf sudah terisi. Periksa dan ubah bila perlu, lalu tekan Simpan.';
-    } catch (err) { $('#mt-note').textContent = err.message; }
+      const r = await post('/api/monthly-report/draft', { note: $('#rp-note').value.trim() });
+      for (const [key, text] of [['headline', r.headline], ['insights', r.insights.join('\n')], ['strategy', r.strategy.join('\n')]]) {
+        const el = panel.querySelector(`[data-path="${key}"]`); el.value = text; el.classList.add('rp-set');
+      }
+      msg.textContent = 'Draf sudah masuk ke laporan. Ubah langsung di kolom, atau kosongkan untuk membatalkan.';
+      await save();
+    } catch (err) { msg.textContent = err.message; }
     button.disabled = false;
   };
 }
