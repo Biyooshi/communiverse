@@ -377,6 +377,8 @@ const ROUTES = [
   { id: 'members', label: 'Members', icon: 'users', group: 'Analytics' },
   { id: 'conversations', label: 'Topics', icon: 'chat', group: 'Analytics' },
   { id: 'events', label: 'Activities', icon: 'calendar', group: 'Analytics' },
+  { id: 'report', label: 'Monthly Report', icon: 'book', group: 'Analytics' },
+  { id: 'meeting', label: 'Monthly Meeting', icon: 'calendar', group: 'Analytics' },
   { id: 'actions', label: 'Action Center', icon: 'check', group: 'Operations' },
   { id: 'data', label: 'Data & Sources', icon: 'database', group: 'Operations' },
   { id: 'users', label: 'Users', icon: 'user', group: 'Operations' },
@@ -408,7 +410,7 @@ async function pageMembersHub(view, arg) {
 function parseHash() { const p = location.hash.replace(/^#\/?/, '').split('/'); return { page: p[0] || 'overview', arg: p[1] ? decodeURIComponent(p[1]) : null }; }
 function renderNav(active) {
   let html = '', grp = '';
-  for (const r of ROUTES.filter(r => (r.id !== 'users' || can('users')) && mayOpen(r.id) && (!window.CV_ANON || PUBLIC_PAGES.includes(r.id)))) {
+  for (const r of ROUTES.filter(r => (r.id !== 'users' || can('users')) && mayOpen(r.id) && (!['report', 'meeting'].includes(r.id) || hasTypes()) && (!window.CV_ANON || PUBLIC_PAGES.includes(r.id)))) {
     if (r.group !== grp) { grp = r.group; html += `<div class="nav-group">${grp}</div>`; }
     const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev' || active === 'sheet' || active === 'types') && r.id === 'events');  // section pages share their parent's id
     const cnt = null;
@@ -428,8 +430,8 @@ function setCrumbs(parts) {
 }
 
 // An account can be limited to some parts of the app (set on the Users page); the server refuses the rest as well
-const SECTION_LABEL = { overview: 'Overview', outlook: 'Outlook', members: 'Members', conversations: 'Topics', events: 'Activities', actions: 'Action Center', data: 'Data & Sources', method: 'Methodology & Notes' };
-const sectionOf = page => page === 'member' ? 'members' : ['event', 'ev', 'sheet', 'types'].includes(page) ? 'events' : page;
+const SECTION_LABEL = { overview: 'Overview', outlook: 'Outlook', members: 'Members', conversations: 'Topics', events: 'Activities', report: 'Monthly Report', actions: 'Action Center', data: 'Data & Sources', method: 'Methodology & Notes' };
+const sectionOf = page => page === 'member' ? 'members' : ['event', 'ev', 'sheet', 'types'].includes(page) ? 'events' : page === 'meeting' ? 'report' : page;
 const mayOpen = page => !S.user?.sections || !SECTION_LABEL[sectionOf(page)] || S.user.sections.includes(sectionOf(page));
 
 async function route() {
@@ -447,7 +449,7 @@ async function route() {
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
-    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, types: pageEventTypes, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
+    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, types: pageEventTypes, report: pageReport, meeting: pageMeeting, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     scrollTo({ top: 0 });
     tourAfterRoute();
@@ -1374,6 +1376,82 @@ async function pageEventTypes(view) {
     bindKinds(async () => { const y = scrollY; draw((await eventTypes()).events); scrollTo(0, y); });
   };
   draw(d.events);
+}
+
+// The monthly report as a document: the server builds it, so the page and the PDF are the same thing
+async function pageReport(view) {
+  const d = await api('/api/monthly-report');
+  setCrumbs([['Monthly Report', '#/report']]);
+  if (!d.html) { view.innerHTML = `${pageHead('Monthly', 'Monthly Report', '')}${empty('Belum ada data bulanan', 'Report terisi setelah data diunggah.')}`; return; }
+  const link = `/api/monthly-report/pdf?mode=${S.mode}&period=${encodeURIComponent(S.period || '')}`;
+  const picker = `<select class="select" id="rpt-month" aria-label="Bulan report">${$('#period').innerHTML}</select>`;
+  view.innerHTML = `${pageHead('Monthly', 'Monthly Report', `Report ${esc(d.label)}.`, picker + (d.pdf ? ` <a class="btn" id="rpt-pdf" href="${link}" download>${icon('upload')} Export PDF</a>` : ''))}
+    <div class="card" style="padding:0;overflow:hidden">${d.html}</div>`;
+  $('#rpt-month').value = $('#period').value;
+  $('#rpt-month').onchange = e => { const top = $('#period'); top.value = e.target.value; top.dispatchEvent(new Event('change')); };
+  if ($('#rpt-pdf')) $('#rpt-pdf').onclick = () => toast('Menyiapkan PDF, tunggu beberapa detik…');
+}
+
+// The Monthly Meeting slides, in the team's own format. The server draws them, so the page and the PDF are the same.
+async function pageMeeting(view) {
+  const d = await api('/api/meeting-deck');
+  setCrumbs([['Monthly Meeting', '#/meeting']]);
+  if (!d.html) { view.innerHTML = `${pageHead('Monthly', 'Monthly Meeting', '')}${empty('Belum ada data bulanan', 'Slide terisi setelah data diunggah.')}`; return; }
+  const link = `/api/meeting-deck/pdf?mode=${S.mode}&period=${encodeURIComponent(S.period || '')}`;
+  const picker = `<select class="select" id="mt-month" aria-label="Bulan meeting">${$('#period').innerHTML}</select>`;
+  view.innerHTML = `${pageHead('Monthly', 'Monthly Meeting', `Slide ${esc(d.label)}, ${d.slides} halaman.`, picker + (d.pdf ? ` <a class="btn" id="mt-pdf" href="${link}" download>${icon('upload')} Export PDF</a>` : ''))}
+    ${d.missing.length ? callout(`<strong>Perlu dilengkapi:</strong> ${d.missing.map(esc).join(' · ')}.${d.can_edit ? ' Isi di bawah, lalu Simpan.' : ''}`) : ''}
+    ${d.can_edit ? meetingForm(d) : ''}
+    <div style="margin-top:16px">${d.html}</div>`;
+  $('#mt-month').value = $('#period').value;
+  $('#mt-month').onchange = e => { const top = $('#period'); top.value = e.target.value; top.dispatchEvent(new Event('change')); };
+  if ($('#mt-pdf')) $('#mt-pdf').onclick = () => toast('Menyiapkan PDF, tunggu beberapa detik…');
+  if (d.can_edit) bindMeetingForm(view, d);
+}
+
+function meetingForm(d) {
+  const own = d.inputs, now = d.effective, v = x => x === null || x === undefined ? '' : x;
+  const field = (name, label, value, hint, type = 'number') => `<label class="fld"><span>${label}</span><input class="input" type="${type}" name="${name}" value="${esc(v(value))}" placeholder="${esc(v(hint))}"></label>`;
+  const area = (name, label, hint) => `<label class="fld" style="display:block;margin-top:10px"><span>${label}</span><textarea class="input" name="${name}" rows="4" style="width:100%;font-weight:400" placeholder="${esc(now[name] || hint)}">${esc(v(own[name]))}</textarea></label>`;
+  const row = html => `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">${html}</div>`;
+  return `<details class="card" id="mt-edit" style="margin-top:12px"><summary class="card-title" style="cursor:pointer">Isi slide (target, Instagram, judul, insight)</summary>
+    <form id="mt-form">
+    <p class="kpi-desc" style="margin-top:8px">Kolom kosong memakai angka bawaan (terlihat samar di kolom). Isian tersimpan per bulan.</p>
+    ${row(field('meet_date', 'Tanggal meeting', own.meet_date, '', 'date') + ['eligible', 'existing', 'churned'].map(k => field(k, { eligible: 'Eligible registrants', existing: 'Existing members', churned: 'Churned' }[k], own[k], d.key[k])).join(''))}
+    ${d.targets.map((n, i) => row(field(`ta${i}`, `${n}: capaian`, own.targets?.[i]?.actual, now.targets[i].actual) + field(`tt${i}`, 'target', own.targets?.[i]?.target, now.targets[i].target))).join('')}
+    ${d.segments.map((s, i) => row(field(`mn${i}`, `${esc(s)}: user ${esc(ORG.product || 'produk')}`, own.mekari?.[s]?.n, now.mekari[s].n) + field(`md${i}`, 'tambahan bulan ini', own.mekari?.[s]?.delta, now.mekari[s].delta) + field(`en${i}`, 'Enterprise / C-Level', own.enterprise?.[s], now.enterprise[s]))).join('')}
+    ${area('headline', 'Kalimat di bawah Health Score', 'Developing — …')}
+    ${area('instagram', 'Instagram (satu konten per baris: Tipe | Judul | Tanggal | Status)', 'Reels | Judul konten | 2026-11-06 | On-Time')}
+    ${area('forecast', 'Forecast total member (satu bulan per baris)', '2026-11 = 550')}
+    ${area('insights', 'Insights & Highlights (satu per baris)', '')}
+    ${area('strategy', 'Upcoming Strategy (satu per baris)', '')}
+    ${row(`<button type="submit" class="btn">Simpan</button><button type="button" class="btn ghost" id="mt-draft">Buat draf dengan Claude</button>`)}
+    <p class="kpi-desc" id="mt-note" style="margin-top:6px">Draf mengisi judul, insight, dan strategi. Hanya angka ringkasan yang dikirim ke Claude, tanpa nama atau kontak member. Periksa dulu, baru Simpan.</p>
+    </form></details>`;
+}
+
+function bindMeetingForm(view, d) {
+  const form = $('#mt-form'), get = n => form.elements[n].value.trim(), post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const inputs = { meet_date: get('meet_date'), eligible: get('eligible'), existing: get('existing'), churned: get('churned'),
+      targets: d.targets.map((_, i) => ({ actual: get(`ta${i}`), target: get(`tt${i}`) })),
+      mekari: Object.fromEntries(d.segments.map((s, i) => [s, { n: get(`mn${i}`), delta: get(`md${i}`) }])),
+      enterprise: Object.fromEntries(d.segments.map((s, i) => [s, get(`en${i}`)])),
+      headline: get('headline'), instagram: get('instagram'), forecast: get('forecast'), insights: get('insights'), strategy: get('strategy') };
+    try { await post('/api/meeting-deck', { inputs }); S.cache.clear(); toast('Isi slide disimpan'); await pageMeeting(view); }
+    catch (err) { $('#mt-note').textContent = err.message; toast(err.message); }
+  };
+  $('#mt-draft').onclick = async ev => {
+    const button = ev.currentTarget;
+    button.disabled = true; $('#mt-note').textContent = 'Claude sedang menyusun draf…';
+    try {
+      const r = await post('/api/meeting-deck/draft', {});
+      form.elements.headline.value = r.headline; form.elements.insights.value = r.insights.join('\n'); form.elements.strategy.value = r.strategy.join('\n');
+      $('#mt-note').textContent = 'Draf sudah terisi. Periksa dan ubah bila perlu, lalu tekan Simpan.';
+    } catch (err) { $('#mt-note').textContent = err.message; }
+    button.disabled = false;
+  };
 }
 
 function sheetCard(e) {
@@ -2718,7 +2796,8 @@ async function drawIntegrations() {
   const g = await api('/api/integrations', { method: 'GET' });
   box.innerHTML = `${sectionHead('Integrations', 'Akun Communiverse yang tersambung ke aplikasi. Kredensial disimpan di server (laptop) saja, tidak di repo.')}
     <div class="grid g2">
-      <div class="card"><div class="card-head"><div><div class="card-title">Claude (Ask AI)</div><div class="card-sub">Akun Claude communiverse.id untuk fitur Ask AI di halaman Topics</div></div><span class="chip ${g.claude.connected ? 'good' : 'warn'}">${g.claude.connected ? 'Connected' : 'Not connected'}</span></div>
+      <div class="card"><div class="card-head"><div><div class="card-title">Claude (Ask AI)</div><div class="card-sub">Akun Claude communiverse.id untuk fitur Ask AI di halaman Topics</div></div><span class="chip ${g.claude.connected && g.claude.ask_ai === 'claude' ? 'good' : 'warn'}">${!g.claude.connected ? 'Not connected' : g.claude.ask_ai === 'claude' ? 'Connected' : 'Belum dipakai'}</span></div>
+        ${g.claude.connected && g.claude.ask_ai !== 'claude' ? `<p class="kpi-desc">Ask AI saat ini memakai <b>model gratis (preview)</b>, bukan Claude. Claude butuh saldo API, terpisah dari langganan claude.ai: <a class="link" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">isi saldo</a>.</p>` : ''}
         ${g.claude.connected ? `<p class="kpi-desc">Sumber kredensial: <b>${esc(g.claude.source)}</b>.</p><button class="btn ghost" type="button" id="int-claude-test">Test connection</button>`
           : `<p class="kpi-desc">Jalankan sekali di terminal laptop ini, lalu login dengan akun <b>communiverse.id</b> di browser (Claude Console / API):</p><pre class="code">ant auth login</pre><p class="kpi-desc">Setelah login, klik Refresh. Server tidak perlu di-restart.</p><button class="btn ghost" type="button" id="int-refresh">Refresh</button>`}
         <div class="kpi-desc" id="int-claude-res" style="margin-top:8px"></div></div>
@@ -2735,7 +2814,7 @@ async function drawIntegrations() {
   const post = (op, body) => api(`/api/integrations/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   const say = (id, t) => { $(id).textContent = t; };
   if ($('#int-refresh')) $('#int-refresh').onclick = drawIntegrations;
-  if ($('#int-claude-test')) $('#int-claude-test').onclick = async e => { e.target.disabled = true; say('#int-claude-res', 'Menghubungi Claude…'); try { const r = await post('test-claude'); say('#int-claude-res', `Berhasil (${r.model}): "${r.reply}"`); } catch (ex) { say('#int-claude-res', ex.message); } e.target.disabled = false; };
+  if ($('#int-claude-test')) $('#int-claude-test').onclick = async e => { e.target.disabled = true; say('#int-claude-res', 'Menghubungi Claude…'); try { const r = await post('test-claude'); say('#int-claude-res', `Berhasil (${r.model}): "${r.reply}"`); } catch (ex) { say('#int-claude-res', /credit balance/i.test(ex.message) ? 'Saldo API akun Claude ini kosong. Isi saldo dulu, lalu tes lagi.' : ex.message); } e.target.disabled = false; };
   if ($('#int-mail-test')) $('#int-mail-test').onclick = async e => { e.target.disabled = true; try { await post('test-email'); say('#int-mail-res', `Email tes terkirim ke ${g.gmail.user}. Cek inbox.`); } catch (ex) { say('#int-mail-res', ex.message); } e.target.disabled = false; };
   if ($('#int-mail-off')) $('#int-mail-off').onclick = async () => { if (confirm('Putuskan Gmail dari aplikasi?')) { await post('gmail', { disconnect: true }); drawIntegrations(); } };
   if ($('#int-gmail')) $('#int-gmail').onsubmit = async e => { e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; say('#int-mail-res', 'Mengecek login Gmail…');
