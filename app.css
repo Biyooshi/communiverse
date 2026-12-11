@@ -79,7 +79,8 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface); cursor: pointer; color: var(--ink-2); }
 .icon-btn:hover { color: var(--ink); border-color: var(--brand); }
 .menu-btn { display: none; }
-.view { padding: 28px 32px 64px; max-width: 1320px; width: 100%; margin: 0 auto; }
+.view { padding: 28px 32px 64px; max-width: 2240px; width: 100%; margin: 0 auto; }
+@media (min-width: 1800px) { .view { padding-left: 48px; padding-right: 48px; } }
 
 /* ---------- typography & sections ---------- */
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 26px; }
