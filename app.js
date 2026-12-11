@@ -508,7 +508,7 @@ async function pageOutlook(view) {
     <p class="kpi-desc" style="margin-top:8px">Registrasi member eligible setelah ${esc(last)}: ${o.registrations.map(r => `${esc(r.label)} ${r.count}`).join(' · ') || 'belum ada'}.</p></section>
   <section class="section">${sectionHead('Where to Act', `Posisi ${num(op.active)} member aktif di akhir ${esc(last)}.`, admin() ? `<a class="link" href="#/actions">Action Center ${icon('right')}</a>` : '')}
     <div class="grid g4">${kpi({ label: 'Close to Engaged', value: num(op.to_engaged), desc: `Observer yang kurang paling banyak ${ORG.points.event} poin. Satu kali hadir cukup.` })}${kpi({ label: 'Close to Contributor', value: num(op.to_contributor), desc: `Engaged yang kurang paling banyak ${ORG.points.event} poin.` })}${kpi({ label: 'Attended once', value: num(op.once), desc: 'Calon peserta berulang: undang lagi.' })}${kpi({ label: 'Never took part', value: num(op.never), desc: 'Belum pernah chat maupun hadir.' })}</div></section>
-  <section class="section">${sectionHead('Limits', '')}${callout(`${o.partial ? `Chat hanya sampai ${now.days} ${esc(o.partial.label.split(' (')[0])}. ` : ''}Daftar churn terakhir tercatat ${esc(o.churn_until || '—')}, jadi bulan sesudahnya belum bisa dinilai. Absensi activity setelah ${esc(last)} belum dihitung.`)}</section>`;
+  <section class="section">${sectionHead('Limits', '')}${callout(`${o.partial ? `Chat hanya sampai ${now.days} ${esc(o.partial.label.split(' (')[0])}. ` : ''}Daftar churn terakhir tercatat ${esc(o.churn_until || '—')}, jadi bulan sesudahnya belum bisa dinilai. Activity setelah ${esc(last)} belum masuk perbandingan bulanan ini.`)}</section>`;
 }
 
 async function pageOverview(view) {
