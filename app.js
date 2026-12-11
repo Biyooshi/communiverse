@@ -1974,12 +1974,14 @@ async function pageLiving(box) {
   const d = await api('/api/livedocs');
   const L = d.last;
   const list = (rows, f) => rows.length ? `<div class="tbl-wrap" style="max-height:320px;overflow:auto"><table class="tbl"><tbody>${rows.map(r => `<tr><td>${f(r)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="kpi-desc">Tidak ada.</div>';
-  box.innerHTML = `${sectionHead('Living Documents', `Google Sheets yang terus diperbarui tim ${ORG.short} (registrasi member & Master Event). Sync mengambil versi terbaru lalu mencocokkannya dengan database aplikasi, supaya setiap entitas bisa dicek silang. Database baru berubah setelah kamu menekan Apply.`,
+  box.innerHTML = `${sectionHead('Living Documents', `Google Sheets yang terus diperbarui tim ${ORG.short} (registrasi member & Master Event). ${d.every ? `Aplikasi membaca kedua sheet ini otomatis setiap ${Math.round(d.every / 60)} menit dan menerapkan perubahannya. ` : ''}Tombol Sync dipakai untuk melihat hasil crosscheck.`,
     d.can_sync ? `<div class="head-actions"><button class="btn" type="button" id="ld-sync">${icon('upload')} Sync now</button></div>` : '')}
     <div class="grid g2" style="margin-bottom:16px">
-      <div class="card"><span class="kpi-ico">${icon('users')}</span><h3 style="margin-top:12px">Member registration</h3><p class="kpi-desc">Respons Google Form pendaftaran ${ORG.short} (sheet terpublikasi).</p><a class="link" href="${esc(d.sources.members)}" target="_blank" rel="noopener">Open source</a></div>
+      <div class="card"><span class="kpi-ico">${icon('users')}</span><h3 style="margin-top:12px">Member registration</h3><p class="kpi-desc">Respons Google Form pendaftaran ${ORG.short}.</p><a class="link" href="${esc(d.sources.members)}" target="_blank" rel="noopener">Open source</a></div>
       <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">Master Event</h3><p class="kpi-desc">Satu tab per activity: pendaftar & kehadiran.</p><a class="link" href="${esc(d.sources.activities)}" target="_blank" rel="noopener">Open source</a></div>
     </div>
+    ${(d.auto?.errors || []).map(x => callout(`<strong>Perubahan sheet belum diterapkan.</strong> ${esc(x)}`, 'warn', 'alert')).join('')}
+    ${!d.every ? '' : d.auto?.checked ? `<p class="kpi-desc" style="margin-bottom:12px">Otomatis: terakhir dicek <b>${esc(d.auto.checked.replace('T', ' '))}</b>${d.auto.members_changed ? ` · data member berubah ${esc(d.auto.members_changed.replace('T', ' '))}` : ''}${d.auto.events_changed ? ` · data event berubah ${esc(d.auto.events_changed.replace('T', ' '))}` : ''}.</p>` : callout('Sinkron otomatis belum berjalan.', 'warn')}
     ${!L ? empty('Never synced', d.can_sync ? 'Klik <b>Sync now</b> untuk mengambil versi terbaru dan melihat hasil crosscheck.' : 'Minta owner, developer, atau community manager menjalankan sync.', 'file') : `
     <p class="kpi-desc">Sync terakhir: <b>${esc(L.at.replace('T', ' '))}</b> oleh ${esc(L.by)}.</p>
     <div class="grid g4" style="margin:12px 0 16px">
@@ -2887,5 +2889,25 @@ async function boot() {
   tourInit();
   addEventListener('hashchange', route);
   route();
+  if (S.meta.live && !window.DemoEvents) watchSheets();   // the static demo has no sheets to watch
+}
+
+// the server reads the spreadsheets by itself; an open page picks up what changed without a reload
+async function watchSheets() {
+  let seen = null;
+  const check = async () => {
+    if (document.hidden) return;
+    try {
+      const v = (await api('/api/live')).version;
+      if (seen === null) seen = v;
+      if (v === seen || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+      seen = v;
+      const y = scrollY;
+      resetData(); await loadMeta(); await route(); scrollTo(0, y);
+      toast('Data diperbarui dari spreadsheet');
+    } catch (e) { /* offline for a moment: try again next round */ }
+  };
+  check();
+  setInterval(check, 60_000);
 }
 boot();
