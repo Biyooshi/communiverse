@@ -369,6 +369,7 @@ body.auth-mode .shell { display: none; }
 .auth-keep { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
 .user-box { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .user-box .icon-btn { width: 32px; height: 32px; }
+.user-box .mcard-name, .user-box .kpi-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* =====================================================================================
    LAYOUT CONTRACT — rules every element obeys. Add new components inside these rules,
