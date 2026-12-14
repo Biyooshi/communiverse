@@ -639,3 +639,32 @@ pre.code { background: var(--surface-3); padding: 8px 12px; border-radius: 8px; 
 :where(input, select, textarea):focus-visible { outline: none; }
 .nav-item { transition: background-color .15s cubic-bezier(.22, 1, .36, 1), color .15s cubic-bezier(.22, 1, .36, 1); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* Login: the Communiverse identity (navy, orange, the infinity mark) beside the form */
+.auth-card.split { width: min(900px, 100%); padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); overflow: hidden; }
+.auth-brand { background: #00243a; color: #fff; padding: 40px; display: flex; flex-direction: column; justify-content: space-between; gap: 32px; min-height: 540px; }
+.auth-brand img { display: block; }
+.auth-brand .auth-word { width: 200px; max-width: 100%; }
+.auth-brand .auth-mark { width: min(300px, 100%); margin: auto; }
+.auth-brand h2 { font-size: 24px; line-height: 32px; margin: 0; text-wrap: balance; }
+.auth-brand p { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: #b7c7d4; text-wrap: pretty; }
+.auth-form { padding: 40px; align-self: center; min-width: 0; }
+.auth-form h1 { margin: 0; }
+.auth-card.split .input { min-height: 44px; }
+.auth-card.split input:autofill { filter: none; }
+.auth-card.split .input:focus-visible { outline: 2px solid #ff8812; outline-offset: 1px; }
+.auth-card.split .btn[type=submit] { display: flex; justify-content: center; width: 100%; padding: 12px; margin-top: 16px; background: #ff8812; color: #00243a; }
+.auth-card.split .btn[type=submit]:hover { background: #ff9a33; }
+.auth-card.split .btn[type=submit]:active { transform: translateY(1px); }
+.auth-card.split .auth-pw button, .auth-card.split a.link { color: inherit; }
+.auth-card.split input[type=checkbox] { accent-color: #ff8812; }
+.auth-note { margin: 16px 0 0; text-align: center; font-size: 12px; line-height: 16px; color: var(--muted); text-wrap: balance; }
+@media (max-width: 760px) {
+  .auth-card.split { grid-template-columns: minmax(0, 1fr); width: min(440px, 100%); }
+  .auth-brand { min-height: 0; padding: 24px; gap: 16px; text-align: center; }
+  .auth-brand .auth-word { display: none; }
+  .auth-brand .auth-mark { width: 120px; margin: 0 auto; }
+  .auth-brand h2 { font-size: 18px; line-height: 28px; }
+  .auth-brand p { display: none; }
+  .auth-form { padding: 24px; }
+}

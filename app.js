@@ -2860,8 +2860,9 @@ function showAuth(me = {}) {
   const setup = me.setup_required;
   const box = document.createElement('div');
   box.className = 'auth-wrap';
-  box.innerHTML = `<form class="auth-card" id="auth-form" autocomplete="on">
-    <div class="brand" style="padding:0;margin-bottom:18px"><div class="brand-mark">C</div><div><div class="brand-name">Communiverse</div><div class="brand-sub">Community Intelligence · ${ORG.name}</div></div></div>
+  box.innerHTML = `<form class="auth-card split" id="auth-form" autocomplete="on">
+    <div class="auth-brand"><img class="auth-word" src="/static/brand/wordmark.png" alt="Communiverse ID"><img class="auth-mark" src="/static/brand/mark.png" alt=""><div><h2>${esc(ORG.name)}</h2><p>Lihat siapa yang aktif di komunitasmu, dan siapa yang perlu disapa.</p></div></div>
+    <div class="auth-form">
     ${setup ? (me.setup_allowed ? `<h1 style="font-size:22px">Create the first admin account</h1><p class="lead" style="font-size:13.5px">Belum ada akun. Akun ini bisa melihat seluruh data dan membuat akun lain (admin tim atau client ${ORG.short}).</p>
       <label class="fld">Display name<input class="input" name="display_name" required placeholder="mis. Obi"></label>
       <label class="fld">Username<input class="input" name="username" required autocomplete="username" placeholder="mis. obi.admin"></label>
@@ -2876,7 +2877,7 @@ function showAuth(me = {}) {
       <label class="auth-keep"><input type="checkbox" name="remember" value="1" checked> Keep me signed in for 30 days</label>`}
     <div class="auth-err" id="auth-err" role="alert">${new URLSearchParams(location.search).get('login') === 'denied' ? 'Login Google tidak berhasil, atau akun itu dinonaktifkan. Coba lagi, atau hubungi admin.' : ''}</div>
     ${setup && !me.setup_allowed ? '' : `<button class="btn" type="submit" style="width:100%;padding:11px">${setup ? 'Create account & log in' : 'Log in'}</button>`}
-    <p class="kpi-desc" style="margin-top:14px;text-align:center">Data member bersifat pribadi. Jangan bagikan akun.</p></form>`;
+    <p class="auth-note">Data member bersifat pribadi. Jangan bagikan akun.</p></div></form>`;
   document.querySelectorAll('.auth-wrap').forEach(x => x.remove());
   document.body.appendChild(box);
   const f = $('#auth-form');
