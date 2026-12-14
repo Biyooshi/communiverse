@@ -2863,13 +2863,13 @@ function showAuth(me = {}) {
   box.innerHTML = `<form class="auth-card split" id="auth-form" autocomplete="on">
     <div class="auth-brand"><img class="auth-word" src="/static/brand/wordmark.png" alt="Communiverse ID"><img class="auth-mark" src="/static/brand/mark.png" alt=""><div><h2>${esc(ORG.name)}</h2><p>Lihat siapa yang aktif di komunitasmu, dan siapa yang perlu disapa.</p></div></div>
     <div class="auth-form">
-    ${setup ? (me.setup_allowed ? `<h1 style="font-size:22px">Create the first admin account</h1><p class="lead" style="font-size:13.5px">Belum ada akun. Akun ini bisa melihat seluruh data dan membuat akun lain (admin tim atau client ${ORG.short}).</p>
+    ${setup ? (me.setup_allowed ? `<h1>Create the first admin account</h1><p class="lead">Belum ada akun. Akun ini bisa melihat seluruh data dan membuat akun lain (admin tim atau client ${ORG.short}).</p>
       <label class="fld">Display name<input class="input" name="display_name" required placeholder="mis. Obi"></label>
       <label class="fld">Username<input class="input" name="username" required autocomplete="username" placeholder="mis. obi.admin"></label>
       <label class="fld">Password<input class="input" type="password" name="password" required autocomplete="new-password" minlength="10" placeholder="minimal 10 karakter"></label>
       <label class="fld">Ulangi password<input class="input" type="password" name="password2" required autocomplete="new-password"></label>`
-      : `<h1 style="font-size:22px">App not set up yet</h1><p class="lead" style="font-size:13.5px">Akun admin pertama hanya bisa dibuat dari komputer yang menjalankan server.</p>`)
-    : `<h1 style="font-size:22px">Log in</h1><p class="lead" style="font-size:13.5px">${me.expired ? 'Sesi kamu sudah berakhir. ' : ''}${me.google ? 'Masuk dengan Google, atau dengan username dari admin.' : 'Masuk dengan akun yang diberikan admin Communiverse.'}</p>
+      : `<h1>App not set up yet</h1><p class="lead">Akun admin pertama hanya bisa dibuat dari komputer yang menjalankan server.</p>`)
+    : `<h1>Log in</h1><p class="lead">${me.expired ? 'Sesi kamu sudah berakhir. ' : ''}${me.google ? 'Masuk dengan Google, atau dengan username dari admin.' : 'Masuk dengan akun yang diberikan admin Communiverse.'}</p>
       ${me.google ? `<a class="auth-google" href="${esc(me.google)}"><svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.96 8.96 0 0 0 9 0 9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>Continue with Google</a>
       <div class="auth-or"><span>OR</span></div>` : ''}
       <label class="fld">Username<input class="input" name="username" required autocomplete="username" autofocus></label>

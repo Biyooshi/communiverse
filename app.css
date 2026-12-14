@@ -648,10 +648,15 @@ pre.code { background: var(--surface-3); padding: 8px 12px; border-radius: 8px; 
 .auth-brand .auth-mark { width: min(300px, 100%); margin: auto; }
 .auth-brand h2 { font-size: 24px; line-height: 32px; margin: 0; text-wrap: balance; }
 .auth-brand p { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: #b7c7d4; text-wrap: pretty; }
-.auth-form { padding: 40px; align-self: center; min-width: 0; }
-.auth-form h1 { margin: 0; }
+.auth-form { padding: 40px; min-width: 0; display: flex; flex-direction: column; justify-content: center; background: radial-gradient(color-mix(in srgb, var(--ink) 11%, transparent) 1px, transparent 1.5px) 0 0 / 16px 16px; }
+.auth-form .input { background: var(--surface); }
+.auth-wrap { background: var(--page) url('brand/texture-page.svg') center / cover no-repeat fixed; }
+/* one set of sizes for every login page (app.js and the hub) */
+.auth-form h1 { margin: 0; font-size: 24px; line-height: 32px; }
+.auth-card .auth-form .lead { font-size: 14px; line-height: 20px; margin: 8px 0 16px; }
 .auth-card.split .input { min-height: 44px; }
-.auth-card.split input:autofill { filter: none; }
+.auth-card.split input:autofill { filter: none; box-shadow: inset 0 0 0 100px var(--surface); }
+.auth-card.split input:-webkit-autofill { -webkit-text-fill-color: var(--ink); box-shadow: inset 0 0 0 100px var(--surface); }
 .auth-card.split .input:focus-visible { outline: 2px solid #ff8812; outline-offset: 1px; }
 .auth-card.split .btn[type=submit] { display: flex; justify-content: center; width: 100%; padding: 12px; margin-top: 16px; background: #ff8812; color: #00243a; }
 .auth-card.split .btn[type=submit]:hover { background: #ff9a33; }
