@@ -604,6 +604,7 @@ pre.code { background: var(--surface-3); padding: 8px 12px; border-radius: 8px; 
 
 /* Monthly Report: the page, with an optional panel of fields on the left */
 .rp-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.page-head > .rp-actions, .page-head > .head-actions { flex: 0 1 auto; max-width: 100%; }
 .rp-wrap { display: block; }
 .rp-wrap.editing { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
 .rp-panel { position: sticky; top: 64px; max-height: calc(100vh - 84px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; }

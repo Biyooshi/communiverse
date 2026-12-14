@@ -784,7 +784,7 @@ function growthChart(el, ms, pdfGrowth) {
 const MF = { q: '', seg: '', tier: '', status: '', sort: 'score', limit: 24 };
 const DIMS = [
   { key: 'segment', title: 'Segment', sub: 'Kelompok profesi yang dipilih saat mendaftar', seg: true },
-  { key: 'tier', title: 'Tier (identified)', sub: 'Hanya member yang namanya disebut di laporan bulanan', order: TIERS, missing: 'Belum dihitung' },
+  { key: 'tier', title: 'Tier (identified)', sub: KULA ? /*own<*/'Hanya member yang namanya disebut di laporan bulanan'/*>own*/ : 'Dihitung otomatis dari event, peran, dan pesan WhatsApp', order: TIERS, missing: 'Belum dihitung' },
   { key: 'stage', title: 'Career stage', sub: 'Posisi saat mendaftar', order: ['Executive / C-Suite', 'Director / Head of Department', 'Manager / Team Lead', 'Senior-Level', 'Mid-Level', 'Entry-Level', 'Business Owner', 'Kosong', 'Tidak valid (perlu cek)'] },
   { key: 'exp', title: 'Work experience', sub: 'Lama pengalaman profesional', order: ['Less than 1 year', '1-3 years', '4-7 years', '8-12 years', 'More than 12 years', 'Kosong', 'Tidak valid (perlu cek)'] },
   { key: 'province', title: 'Location (province)', sub: '8 provinsi terbanyak', top: 8 },
@@ -837,9 +837,9 @@ async function pageMembers(view) {
   ${pageHead('Member database', `${ORG.short} Members`, 'Seluruh pendaftar yang lolos seleksi (Eligibility = TRUE). Arahkan kursor ke grafik untuk melihat siapa saja di setiap angka, lalu klik nama untuk membuka profilnya.')}
   <div class="grid g4">
     ${kpi({ label: 'Eligible members', value: fmt(ms.length), pop: pop('Eligible members', fmt(ms.length), 'Semua pendaftar yang lolos seleksi.', ms), ico: 'users', desc: `${fmt(active.length)} belum tercatat churn`, extra: `<a class="link small" data-group="${group('All eligible members', '', ms)}" style="margin-top:10px">View all ${icon('right')}</a>` })}
-    ${kpi({ label: 'Tier known', value: fmt(tiered.length), pop: pop('Tier known', fmt(tiered.length), 'Disebut namanya di laporan bulanan, lengkap dengan skor.', tiered), ico: 'layers', desc: 'Disebut namanya di laporan bulanan. Sisanya menunggu data WA & absensi per orang.', extra: `<a class="link small" data-group="${group('Member dengan tier diketahui', '', tiered)}" style="margin-top:10px">View list ${icon('right')}</a>` })}
+    ${kpi({ label: 'Tier known', value: fmt(tiered.length), pop: pop('Tier known', fmt(tiered.length), KULA ? /*own<*/'Disebut namanya di laporan bulanan, lengkap dengan skor.'/*>own*/ : 'Member yang sudah punya skor dan tier.', tiered), ico: 'layers', desc: KULA ? /*own<*/'Disebut namanya di laporan bulanan. Sisanya menunggu data WA & absensi per orang.'/*>own*/ : 'Sudah punya skor dan tier', extra: `<a class="link small" data-group="${group('Member dengan tier diketahui', '', tiered)}" style="margin-top:10px">View list ${icon('right')}</a>` })}
     ${kpi({ label: 'Ever a contributor', value: fmt(contrib.length), pop: pop('Ever a contributor', fmt(contrib.length), `MC, speaker, atau moderator di event ${ORG.short}.`, contrib), ico: 'mic', color: 'var(--good)', desc: `MC, speaker, atau moderator di event ${ORG.short}`, extra: avatarStack(contrib) })}
-    ${kpi({ label: 'Churned', value: fmt(ms.length - active.length), pop: pop('Churned', fmt(ms.length - active.length), 'Keluar dari komunitas.', ms.filter(m => m.churn)), ico: 'out', color: 'var(--bad)', desc: 'Keluar dari komunitas (daftar PDF Oktober)', extra: avatarStack(ms.filter(m => m.churn)) })}
+    ${kpi({ label: 'Churned', value: fmt(ms.length - active.length), pop: pop('Churned', fmt(ms.length - active.length), 'Keluar dari komunitas.', ms.filter(m => m.churn)), ico: 'out', color: 'var(--bad)', desc: KULA ? /*own<*/'Keluar dari komunitas (daftar PDF Oktober)'/*>own*/ : 'Sudah keluar dari komunitas', extra: avatarStack(ms.filter(m => m.churn)) })}
   </div>
 
   <section class="section">
@@ -1434,7 +1434,7 @@ function reportBody(d) {
       .map(([label, value, ico, desc], i) => kpi({ label, value, unit: i === 2 && retention != null ? '%' : '', ico, desc })).join('')}</div>`));
 
   const hit = d.targets.filter(t => t.actual != null);
-  out.push(sec('rp-target', 'Target Jul sampai Nov', '', hit.length
+  out.push(sec('rp-target', KULA ? 'Target Jul sampai Nov' : 'Target', '', hit.length
     ? `<div class="grid g4">${hit.map(t => { const p = t.target ? Math.round(t.actual / t.target * 100) : null; return `<div class="card kpi"><div class="kpi-label">${esc(t.name)}</div>
         <div class="kpi-value num">${fmt(t.actual)}<small>/${fmt(t.target)}</small></div>${bar(p ?? 0, 100, p >= 100 ? 'var(--good)' : 'var(--brand)', true)}<div class="kpi-desc" style="margin-top:6px">${p == null ? '' : `${p}% dari target`}</div></div>`; }).join('')}</div>`
     : none('Belum ada capaian target', d.can_edit ? 'Isi capaian di panel isian.' : 'Belum diisi tim.')));
@@ -2399,7 +2399,33 @@ function importSection() {
       ${box('users', '1. Members (CSV)', 'Satu baris per member. <a class="link" href="/api/template/members">Download template</a>.', file('members', '.csv'))}
       ${box('chat', '2. WhatsApp export', 'Export chat satu grup (.txt atau .zip, tanpa media). Pilih grupnya dulu.', `<select class="select" id="imp-group" style="width:100%;margin-top:8px">${ORG.groups.map(g => `<option value="${esc(g)}">${esc(ORG.group_label[g] || g)}</option>`).join('')}</select>${file('whatsapp', '.txt,.zip')}`)}
       ${box('calendar', '3. Attendance (CSV)', 'Satu baris per orang per event. <a class="link" href="/api/template/attendance">Download template</a>.', file('attendance', '.csv'))}
-    </div><div id="imp-result" style="margin-top:12px"></div></section>`;
+    </div><div id="imp-result" style="margin-top:12px"></div></section>
+  <section class="section">${sectionHead('Google Sheets', 'Kalau data diisi di Google Sheets, tempel linknya di sini. Aplikasi membacanya sendiri tiap 2 menit.')}
+    <form class="card" id="sheets-form">
+      <label class="fld">Members sheet<input class="input" name="members" type="url" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=0"></label>
+      <label class="fld" style="margin-top:12px">Attendance sheet<input class="input" name="attendance" type="url" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=0"></label>
+      <p class="kpi-desc" style="margin-top:12px">Buat sheet dari template di atas (Google Sheets: File, Import), lalu Share: Anyone with the link, Viewer. Siapa pun yang memegang link itu bisa membaca isinya, jadi jangan dibagikan.</p>
+      <div style="margin-top:12px"><button class="btn" type="submit">Save and sync</button></div>
+      <div id="sheets-status" style="margin-top:12px"></div>
+    </form></section>`;
+}
+
+async function bindSheets(view) {
+  const form = $('#sheets-form', view), out = $('#sheets-status', view);
+  if (!form) return;
+  const show = r => {
+    for (const k of ['members', 'attendance']) form.elements[k].value = r.links?.[k] || '';
+    out.innerHTML = r.errors?.length ? callout(r.errors.map(esc).join('<br>'), 'warn', 'alert')
+      : r.checked && Object.keys(r.links).length ? callout(`Terakhir dicek ${esc(r.checked.replace('T', ' '))}. ${esc([r.members_summary, r.attendance_summary].filter(Boolean).join(' '))}`, 'good', 'check') : '';
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('button', form); btn.disabled = true; out.innerHTML = callout('Sedang membaca sheet…');
+    try { show(await api('/api/sheets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) })); resetData(); await loadMeta(); }
+    catch (err) { out.innerHTML = callout(esc(err.message), 'warn', 'alert'); }
+    btn.disabled = false;
+  };
+  try { show(await api('/api/sheets')); } catch (err) { out.innerHTML = callout(esc(err.message), 'warn', 'alert'); }
 }
 
 function bindImports(view) {
@@ -2484,7 +2510,7 @@ async function pageData(view) {
     catch (err) { toast(`Failed: ${err.message}`); }
   };
   if (can('import') && KULA) up('#up-members', 'members');
-  if (can('import') && !KULA) bindImports(view);
+  if (can('import') && !KULA) { bindImports(view); bindSheets(view); }
 }
 
 // =====================================================================
