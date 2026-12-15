@@ -124,7 +124,11 @@ function mountChart(el, option, onClick) {
   CHARTS.push(c);
   return c;
 }
-addEventListener('resize', () => CHARTS.forEach(c => c.resize()));
+const viewSize = () => ({ w: document.documentElement.clientWidth || innerWidth, h: document.documentElement.clientHeight || innerHeight });
+let _resizeT = null;
+const resizeCharts = () => { clearTimeout(_resizeT); _resizeT = setTimeout(() => CHARTS.forEach(c => { try { c.resize(); } catch (e) {} }), 80); };
+addEventListener('resize', resizeCharts);
+addEventListener('orientationchange', () => setTimeout(resizeCharts, 200));
 // chart tooltips live on <body>: close them when the page scrolls, or they drift away from their chart
 addEventListener('scroll', () => CHARTS.forEach(c => { try { c.dispatchAction({ type: 'hideTip' }); } catch (e) { } }), { passive: true });
 
@@ -143,7 +147,8 @@ function tipPosition(el) {
       if (key === lastKey && lastPos) return lastPos;
       lastKey = key;
       // measure the real box (after text wrapping), not ECharts' pre-layout estimate
-      const w = dom.offsetWidth || size.contentSize[0], h = dom.offsetHeight || size.contentSize[1], vw = innerWidth, vh = innerHeight;
+      const { w: vw, h: vh } = viewSize();
+      const w = dom.offsetWidth || size.contentSize[0], h = dom.offsetHeight || size.contentSize[1];
       const r = rect ? { x: rect.x + c.left, y: rect.y + c.top, width: rect.width, height: rect.height } : { x: point[0] + c.left - 6, y: point[1] + c.top - 6, width: 12, height: 12 };
       const px = point[0] + c.left;
       const clampY = y => Math.max(8, Math.min(y, vh - h - 8));
@@ -156,7 +161,7 @@ function tipPosition(el) {
       lastPos = [pos[0] - c.left, pos[1] - c.top];
       // the box can still grow after this (member lists render late): pull it back inside the screen once drawn
       dom.style.marginTop = '0px';
-      requestAnimationFrame(() => { const b = dom.getBoundingClientRect(), over = b.bottom - (innerHeight - 8); if (over > 0) dom.style.marginTop = `-${Math.min(over, Math.max(0, b.top - 8))}px`; });
+      requestAnimationFrame(() => { const b = dom.getBoundingClientRect(), over = b.bottom - (viewSize().h - 8); if (over > 0) dom.style.marginTop = `-${Math.min(over, Math.max(0, b.top - 8))}px`; });
       return lastPos;
   };
 }
@@ -289,11 +294,13 @@ function showPop(el) {
 }
 function placePop(el) {
   POP.classList.add('show');
+  const { w: vw, h: vh } = viewSize();
+  const floating = getComputedStyle(POP).position !== 'fixed', ox = floating ? scrollX : 0, oy = floating ? scrollY : 0;
   const r = el.getBoundingClientRect(), w = POP.offsetWidth, h = POP.offsetHeight;
   let x = r.right + 12, y = r.top + r.height / 2 - h / 2;
-  if (x + w > innerWidth - 8) x = r.left - w - 12;
-  if (x < 8) { x = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8)); y = r.bottom + 10 + h < innerHeight ? r.bottom + 10 : r.top - h - 10; }
-  POP.style.left = `${x}px`; POP.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
+  if (x + w > vw - 8) x = r.left - w - 12;
+  if (x < 8) { x = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8)); y = r.bottom + 10 + h < vh ? r.bottom + 10 : r.top - h - 10; }
+  POP.style.left = `${x + ox}px`; POP.style.top = `${Math.max(8, Math.min(y, vh - h - 8)) + oy}px`;
 }
 const INFO = {};
 let iseq = 0;
@@ -336,9 +343,12 @@ function drawerPos() {
   $('#drawer-pos').textContent = `${first}–${last} dari ${rows.length}`;
   $('.drawer-nav').classList.toggle('hide', l.scrollHeight <= l.clientHeight + 4);
 }
+function openSidebar() { $('#sidebar')?.classList.add('open'); $('#sidebar-backdrop')?.classList.add('open'); document.body.classList.add('nav-open'); $('#menu-btn')?.setAttribute('aria-expanded', 'true'); }
+function closeSidebar() { $('#sidebar')?.classList.remove('open'); $('#sidebar-backdrop')?.classList.remove('open'); document.body.classList.remove('nav-open'); $('#menu-btn')?.setAttribute('aria-expanded', 'false'); }
+$('#sidebar-backdrop')?.addEventListener('click', closeSidebar);
 function closeDrawer() { $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#drawer-backdrop').classList.remove('open'); }
 $('#drawer-backdrop').onclick = closeDrawer;
-addEventListener('keydown', e => { if (e.key === 'Escape') { if (MODAL.classList.contains('open')) { closeModal(); return; } closeDrawer(); hidePopNow(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (MODAL.classList.contains('open')) { closeModal(); return; } if ($('#sidebar')?.classList.contains('open')) { closeSidebar(); return; } closeDrawer(); hidePopNow(); } });
 document.addEventListener('click', e => {
   const info = e.target.closest('[data-info]');
   if (info) { e.preventDefault(); e.stopPropagation(); showInfo(info); POP.dataset.pinned = '1'; return; }
@@ -362,12 +372,16 @@ document.addEventListener('click', e => {
 // label for icon-only buttons (floats above everything, never clipped by the sidebar)
 const TIP = Object.assign(document.createElement('div'), { className: 'tip' });
 document.body.appendChild(TIP);
+const hasFineHover = () => matchMedia('(hover: hover) and (pointer: fine)').matches;
 document.addEventListener('mouseover', e => {
+  if (!hasFineHover()) { TIP.classList.remove('show'); return; }
   const el = e.target.closest('[data-tip]');
   if (!el) { TIP.classList.remove('show'); return; }
   TIP.textContent = el.dataset.tip; TIP.classList.add('show');
+  const { w: vw } = viewSize(), floating = getComputedStyle(TIP).position !== 'fixed';
   const r = el.getBoundingClientRect(), w = TIP.offsetWidth;
-  TIP.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8))}px`; TIP.style.top = `${r.bottom + 8}px`;
+  TIP.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8)) + (floating ? scrollX : 0)}px`;
+  TIP.style.top = `${r.bottom + 8 + (floating ? scrollY : 0)}px`;
 });
 document.addEventListener('click', () => TIP.classList.remove('show'));
 
@@ -434,7 +448,9 @@ const SECTION_LABEL = { overview: 'Overview', outlook: 'Outlook', members: 'Memb
 const sectionOf = page => page === 'member' ? 'members' : ['event', 'ev', 'sheet', 'types'].includes(page) ? 'events' : page;
 const mayOpen = page => !S.user?.sections || !SECTION_LABEL[sectionOf(page)] || S.user.sections.includes(sectionOf(page));
 
+let routeSeq = 0;
 async function route() {
+  const mySeq = ++routeSeq;
   const { page, arg } = parseHash();
   if (!mayOpen(page)) { location.replace('#/' + S.user.sections[0]); return; }
   if (REDIRECTS[page]) { location.replace(REDIRECTS[page]); return; }
@@ -445,15 +461,17 @@ async function route() {
   if (window.CV_ANON && !PUBLIC_PAGES.includes(page)) { location.hash = '#/overview'; return; }
   renderNav(page);
   disposeCharts(); GROUPS = {};
-  $('#sidebar').classList.remove('open');
+  closeSidebar();
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
     const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, types: pageEventTypes, report: pageReport, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
+    if (mySeq !== routeSeq) return;
     scrollTo({ top: 0 });
     tourAfterRoute();
   } catch (err) {
+    if (mySeq !== routeSeq) return;
     view.innerHTML = empty('Page could not be loaded', esc(err.message), 'alert');
     console.error(err);
   }
@@ -813,6 +831,7 @@ function dimChart(el, ms, d) {
   const listOf = v => ms.filter(m => d.key === 'tier' && v === d.missing ? !m.tier : d.multi ? m[d.key].includes(v) : m[d.key] === v);
   const keys = {};
   const color = v => d.seg ? t.seg[v] : (['Kosong', 'Tidak valid (perlu cek)', 'Belum dihitung', 'Belum mengisi', 'Tidak dicatat'].includes(v) ? t.line2 : t.brand);
+  if (!el) return;
   el.style.height = `${Math.max(150, cats.length * 34 + 30)}px`;
   mountChart(el, baseOpt({
     grid: { left: 8, right: 40, top: 4, bottom: 4, containLabel: true },
@@ -869,11 +888,13 @@ async function pageMembers(view) {
       && (!MF.crm || !MS?.ready || MS.by_member[m.id] === MF.crm)
       && (!q || `${m.name} ${m.company} ${m.role} ${m.nick}`.toLowerCase().includes(q)));
     l.sort(MF.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : MF.sort === 'join' ? (a, b) => (b.join || '').localeCompare(a.join || '') : byScore);
+    if (!$('#mf-count')) return;
     $('#mf-count').textContent = `Menampilkan ${Math.min(MF.limit, l.length)} dari ${l.length} member`;
     $('#mf-list').innerHTML = l.slice(0, MF.limit).map(memberCard).join('') || empty('Tidak ada member yang cocok', 'Coba ubah kata kunci atau filter.');
     $('#mf-more').style.display = l.length > MF.limit ? '' : 'none';
   };
   draw();
+  if (!$('#mf-q')) return;
   $('#mf-q').oninput = e => { MF.q = e.target.value; MF.limit = 24; draw(); };
   $('#mf-seg').onchange = e => { MF.seg = e.target.value; MF.limit = 24; draw(); };
   $('#mf-tier').onchange = e => { MF.tier = e.target.value; MF.limit = 24; draw(); };
@@ -2786,7 +2807,7 @@ async function pageConversations(view, arg) {
   const prepared = box => {
     const P = ai.prepared;
     box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Pertanyaan yang jawabannya sudah disiapkan dari data agregat komunitas. Tanya bebas tersedia di aplikasi yang berjalan di laptop tim.')}
-      ${callout(`<strong>Preview.</strong> Jawaban dibuat ${tgl(P.made_at)} oleh model ${esc(P.model)} lewat OpenRouter, tanpa pencarian internet. Periksa sebelum dipakai; dengan Claude analisisnya bisa lebih dalam dan memakai informasi terbaru.`, 'warn')}
+      <div class="kpi-desc" style="margin:0 0 10px">Jawaban dibuat ${tgl(P.made_at)} oleh model ${esc(P.model)} lewat OpenRouter, tanpa pencarian internet. Periksa sebelum dipakai.</div>
       <div class="card chat-card"><div class="chat-log" id="ai-log"><div class="kpi-desc" style="padding:12px">Pilih salah satu pertanyaan di bawah.</div></div>
         <div class="chat-suggest">${P.items.map((x, i) => `<button class="btn sm ghost" type="button" data-p="${i}">${esc(x.q)}</button>`).join('')}</div></div>`;
     const show = i => { const x = P.items[i]; $('#ai-log', box).innerHTML = `<div class="msg user">${esc(x.q)}</div><div class="msg assistant">${mdText(x.a)}</div>`; $('#ai-log', box).scrollTop = 0; };
@@ -2798,7 +2819,7 @@ async function pageConversations(view, arg) {
     // preview provider (no web search) or Claude; without a live assistant, answers prepared beforehand are shown
     if (ai.preview === undefined && !c.assistant && ai.prepared?.items?.length) { prepared(box); return; }
     box.innerHTML = `${sectionHead('Ask Communiverse AI', ai.preview ? 'Diskusi singkat soal topik yang berpotensi dikembangkan, dari data agregat Communiverse (kata kunci, volume, segmen, tier, activity). Nama, kontak, dan isi pesan member tidak dikirim ke AI.' : 'Tanya apa saja tentang topik komunitas. AI mencocokkan data agregat Communiverse (kata kunci, volume, segmen, tier, activity) dengan informasi terbaru dari internet. Nama, kontak, dan isi pesan member tidak pernah dikirim ke AI.')}
-      ${ai.preview ? callout(`<strong>${esc(ai.label)}.</strong> Ini contoh cara kerjanya; dengan Claude analisisnya bisa mencari informasi terbaru di internet dan mencantumkan sumber.`, 'warn') : ''}
+      ${ai.preview ? `<div class="kpi-desc" style="margin:0 0 10px">${esc(ai.label)}.</div>` : ''}
       ${c.assistant ? '' : callout(`<strong>Akun Claude communiverse.id belum tersambung.</strong> Jalankan <code>ant auth login</code> sekali di laptop server dan login dengan akun communiverse.id${can('users') ? ' (petunjuk di <a class="link" href="#/users">Users › Integrations</a>)' : ''}. Setelah itu muat ulang halaman ini.`, 'warn', 'alert')}
       <div class="card chat-card"><div class="chat-log" id="ai-log"></div>
         <div class="chat-suggest">${(ai.preview ? ['Rangkum topik utama tiap grup 90 hari terakhir', 'Topik mana yang paling potensial dikembangkan jadi activity?', 'Usulkan 5 tema activity bulan depan dari data ini'] : ['Rangkum topik utama tiap grup 90 hari terakhir', `Topik apa yang sedang tren di industri HR Indonesia dan belum banyak dibahas di ${ORG.short}?`, 'Usulkan 5 tema activity bulan depan berdasarkan data dan tren terbaru']).map(q => `<button class="btn sm ghost" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
@@ -2971,7 +2992,7 @@ async function drawIntegrations() {
   box.innerHTML = `${sectionHead('Integrations', 'Akun Communiverse yang tersambung ke aplikasi. Kredensial disimpan di server (laptop) saja, tidak di repo.')}
     <div class="grid g2">
       <div class="card"><div class="card-head"><div><div class="card-title">Claude (Ask AI)</div><div class="card-sub">Akun Claude communiverse.id untuk fitur Ask AI di halaman Topics</div></div><span class="chip ${g.claude.connected && g.claude.ask_ai === 'claude' ? 'good' : 'warn'}">${!g.claude.connected ? 'Not connected' : g.claude.ask_ai === 'claude' ? 'Connected' : 'Belum dipakai'}</span></div>
-        ${g.claude.connected && g.claude.ask_ai !== 'claude' ? `<p class="kpi-desc">Ask AI saat ini memakai <b>model gratis (preview)</b>, bukan Claude. Claude butuh saldo API, terpisah dari langganan claude.ai: <a class="link" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">isi saldo</a>.</p>` : ''}
+        ${g.claude.connected && g.claude.ask_ai !== 'claude' ? `<p class="kpi-desc">Ask AI saat ini memakai <b>model gratis</b> lewat OpenRouter dan berjalan normal. Untuk pindah ke Claude (bisa mencari di internet) dibutuhkan saldo API, terpisah dari langganan claude.ai: <a class="link" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">isi saldo</a>.</p>` : ''}
         ${g.claude.connected ? `<p class="kpi-desc">Sumber kredensial: <b>${esc(g.claude.source)}</b>.</p><button class="btn ghost" type="button" id="int-claude-test">Test connection</button>`
           : `<p class="kpi-desc">Jalankan sekali di terminal laptop ini, lalu login dengan akun <b>communiverse.id</b> di browser (Claude Console / API):</p><pre class="code">ant auth login</pre><p class="kpi-desc">Setelah login, klik Refresh. Server tidak perlu di-restart.</p><button class="btn ghost" type="button" id="int-refresh">Refresh</button>`}
         <div class="kpi-desc" id="int-claude-res" style="margin-top:8px"></div></div>
@@ -3130,7 +3151,7 @@ function tourPage() {
   if (['member', 'event', 'ev', 'sheet', 'types'].includes(page)) return page;
   return arg && TOURS[`${page}/${arg}`] ? `${page}/${arg}` : page;
 }
-const tourShown = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden' && r.right > 0 && r.left < innerWidth; };
+const tourShown = el => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden' && r.right > 0 && r.left < viewSize().w; };
 function tourTargets(target) {
   if (!target) return [];
   if (Array.isArray(target)) return target.map(t => tourTargets(t)[0]).filter(Boolean);
@@ -3192,13 +3213,24 @@ function tourPlace() {
   if (!TOUR.el) return;
   const hole = $('.tour-hole', TOUR.el), card = $('.tour-card', TOUR.el);
   const found = tourTargets(TOUR.steps[TOUR.i][0]).map(x => x.getBoundingClientRect());
-  const narrow = innerWidth <= 640, W = innerWidth, H = innerHeight, gap = 14, pad = 6;
+  // Measure the real screen: on some phones innerWidth reports the whole page width, not the screen. A few browsers and
+  // extensions (popup blockers) also turn position:fixed into absolute; then the card must be placed in page coordinates.
+  const de = document.documentElement, narrow = de.clientWidth <= 640, W = de.clientWidth, H = de.clientHeight, gap = 14, pad = 6;
   card.classList.toggle('sheet', narrow);
-  card.style.left = card.style.top = card.style.transform = '';
+  card.style.left = card.style.top = card.style.bottom = card.style.transform = '';
+  const floating = getComputedStyle(card).position !== 'fixed';
+  let ox = 0, oy = 0;
+  if (floating) {
+    const op = card.offsetParent;
+    if (op && op !== document.body && op !== document.documentElement) {
+      const opr = op.getBoundingClientRect(); ox = -opr.left; oy = -opr.top;
+    } else { ox = scrollX; oy = scrollY; }
+  }
   const cw = card.offsetWidth, ch = card.offsetHeight;
   if (!found.length) {  // centred step: everything dimmed
-    Object.assign(hole.style, { left: `${W / 2}px`, top: `${H / 2}px`, width: '0px', height: '0px', borderWidth: '0px' });
-    if (!narrow) Object.assign(card.style, { left: `${(W - cw) / 2}px`, top: `${(H - ch) / 2}px` });
+    Object.assign(hole.style, { left: `${W / 2 + ox}px`, top: `${H / 2 + oy}px`, width: '0px', height: '0px', borderWidth: '0px' });
+    if (!narrow) Object.assign(card.style, { left: `${(W - cw) / 2 + ox}px`, top: `${(H - ch) / 2 + oy}px` });
+    else if (floating) Object.assign(card.style, { left: `${10 + ox}px`, top: `${H - ch - 10 + oy}px`, bottom: 'auto' });
     return;
   }
   const left = Math.max(4, Math.min(...found.map(r => r.left)) - pad), top = Math.max(4, Math.min(...found.map(r => r.top)) - pad);
@@ -3207,8 +3239,11 @@ function tourPlace() {
   const fixed = tourTargets(TOUR.steps[TOUR.i][0])[0].closest('.sidebar, .topbar');  // cannot be scrolled into a better place
   const limit = narrow ? H - ch - 24 : fixed ? H - 8 : Math.min(H - 8, top + H * .62);
   const bottom = Math.max(top + 40, Math.min(limit, Math.max(...found.map(r => r.bottom)) + pad));
-  Object.assign(hole.style, { left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px`, borderWidth: '2px' });
-  if (narrow) return;
+  Object.assign(hole.style, { left: `${left + ox}px`, top: `${top + oy}px`, width: `${right - left}px`, height: `${bottom - top}px`, borderWidth: '2px' });
+  if (narrow) {
+    if (floating) Object.assign(card.style, { left: `${10 + ox}px`, top: `${H - ch - 10 + oy}px`, bottom: 'auto' });
+    return;
+  }
   const clampX = x => Math.max(12, Math.min(W - cw - 12, x)), clampY = y => Math.max(12, Math.min(H - ch - 12, y));
   let x, y;
   if (H - bottom >= ch + gap + 8) { x = clampX(left); y = bottom + gap; }
@@ -3216,7 +3251,7 @@ function tourPlace() {
   else if (W - right >= cw + gap + 8) { x = right + gap; y = clampY(top); }
   else if (left >= cw + gap + 8) { x = left - cw - gap; y = clampY(top); }
   else { x = W - cw - 24; y = H - ch - 24; }
-  Object.assign(card.style, { left: `${x}px`, top: `${y}px` });
+  Object.assign(card.style, { left: `${x + ox}px`, top: `${y + oy}px` });
 }
 function tourClose(done) {
   if (!TOUR.el) return;
@@ -3273,7 +3308,9 @@ async function loadMeta() {
   S.meta = await api('/api/meta');
   if (S.meta.org?.history_from) ORG.history_from = S.meta.org.history_from;
   if (!S.meta.periods.some(p => p.id === S.period)) S.period = S.meta.period || '';
-  $('#period').innerHTML = S.meta.periods.map(p => `<option value="${p.id}" ${p.id === S.period ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+  const periodOpts = S.meta.periods.map(p => `<option value="${p.id}" ${p.id === S.period ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+  $('#period').innerHTML = periodOpts;
+  const pm = $('#period-mobile'); if (pm) pm.innerHTML = periodOpts;
 }
 
 // signed up with Google, waiting for an admin: nothing of the community is shown or fetched
@@ -3301,11 +3338,15 @@ async function boot() {
   if (S.user.role === 'client') { S.mode = 'client'; $('#mode-ctrl').style.display = 'none'; }
   else if (!['admin', 'client'].includes(S.mode)) S.mode = 'admin';
   $('#menu-btn').innerHTML = icon('menu');
-  $('#menu-btn').onclick = () => $('#sidebar').classList.toggle('open');
+  $('#menu-btn').setAttribute('aria-expanded', 'false');
+  $('#menu-btn').onclick = () => $('#sidebar').classList.contains('open') ? closeSidebar() : openSidebar();
+  const sclose = $('#sidebar-close'); if (sclose) { sclose.innerHTML = icon('x'); sclose.onclick = closeSidebar; }
   $('#theme-btn').onclick = () => { const next = T().dark ? 'light' : 'dark'; document.documentElement.dataset.theme = next; store.set('cv-theme', next); applyThemeIcon(); route(); };
   $('#mode-ctrl').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.mode === S.mode) return; S.mode = b.dataset.mode; store.set('cv-mode', S.mode); resetData(); applyMode(); route(); };
   await loadMeta();
-  $('#period').onchange = e => { S.period = e.target.value; store.set('cv-period', S.period); resetData(); route(); };
+  const onPeriodChange = e => { S.period = e.target.value; $('#period').value = S.period; const pm = $('#period-mobile'); if (pm) pm.value = S.period; store.set('cv-period', S.period); resetData(); closeSidebar(); route(); };
+  $('#period').onchange = onPeriodChange;
+  const pm = $('#period-mobile'); if (pm) pm.onchange = onPeriodChange;
   applyMode(); applyThemeIcon();
   tourInit();
   addEventListener('hashchange', route);
