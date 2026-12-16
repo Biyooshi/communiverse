@@ -640,7 +640,7 @@ async function pageOverview(view) {
   </section>
 
   ${o.history ? `<section class="section">
-    ${sectionHead(`Trend April–October 2026 ${info('Monthly trend', 'Angka diambil dari 7 deck Monthly Meeting (April–Oktober). Bulan yang slide-nya tidak diperbarui (salinan bulan sebelumnya) tidak digambar agar tren tidak menyesatkan; daftar lengkapnya ada di Methodology &amp; Notes.')}`, 'Perkembangan kesehatan dan jumlah member dari bulan ke bulan, sesuai laporan bulanan.')}
+    ${sectionHead(`Monthly Trend ${info('Monthly trend', 'Angka dihitung otomatis per bulan dari 2 Google Spreadsheets (Database Member &amp; Master Event) dan export chat WhatsApp.')}`, 'Perkembangan kesehatan dan jumlah member dari bulan ke bulan secara otomatis dari data terbaru.')}
     <div class="grid g2">
       <div class="card"><div class="card-head"><div><div class="card-title">Community Health Score</div><div class="card-sub">Score per month (0–100)</div></div></div><div id="c-trend-chs" class="chart short"></div></div>
       <div class="card"><div class="card-head"><div><div class="card-title">Member count</div><div class="card-sub">Member existing dan pendaftar eligible per bulan</div></div></div><div id="c-trend-mem" class="chart short"></div><div class="legend"><span><i style="background:${T().brand}"></i>Existing member</span><span><i style="background:${T().tier[3]}"></i>Eligible</span></div></div>
@@ -651,7 +651,7 @@ async function pageOverview(view) {
   <section class="section">
     ${sectionHead('Member Growth', admin() ? 'Jumlah pendaftar yang lolos seleksi (eligible) per bulan, berdasarkan tanggal registrasi di database.' : 'Jumlah member yang onboard per bulan, sesuai laporan bulanan.')}
     <div class="card"><div class="card-head"><div><div class="card-title">${admin() ? 'Eligible registrations per month' : 'Members onboarded per month'}</div><div class="card-sub">Split by segment</div></div>${info('Member growth', IX.growth)}</div><div id="c-growth" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
-    ${o.targets ? `<h3 style="margin:24px 0 12px">Targets July–November</h3><div class="grid g4">${o.targets.items.map(x => { const p = x.actual / x.target * 100; return `<div class="card"><div class="kpi-label card-i">${icon('target')}${esc(x.name)}${info(x.name, IX.target(x))}</div><div class="kpi-value num has-pop" ${targetPop(x, ms, evs)}>${fmt(x.actual)}<small>/ ${fmt(x.target)}</small></div>${bar(p, 100, p >= 100 ? 'var(--good)' : 'var(--brand)')}<div class="meter-row"><span>${p >= 100 ? 'Target tercapai' : 'Menuju target'}</span><span>${Math.round(p)}%</span></div></div>`; }).join('')}</div><p class="kpi-desc" style="margin-top:8px">Sumber: PDF Monthly Meeting Oktober, halaman ${o.targets.page}.</p>` : ''}
+    ${o.targets ? `<h3 style="margin:24px 0 12px">Targets</h3><div class="grid g4">${o.targets.items.map(x => { const p = x.actual / x.target * 100; return `<div class="card"><div class="kpi-label card-i">${icon('target')}${esc(x.name)}${info(x.name, IX.target(x))}</div><div class="kpi-value num has-pop" ${targetPop(x, ms, evs)}>${fmt(x.actual)}<small>/ ${fmt(x.target)}</small></div>${bar(p, 100, p >= 100 ? 'var(--good)' : 'var(--brand)')}<div class="meter-row"><span>${p >= 100 ? 'Target tercapai' : 'Menuju target'}</span><span>${Math.round(p)}%</span></div></div>`; }).join('')}</div><p class="kpi-desc" style="margin-top:8px">Sumber: isian target di halaman Monthly Report.</p>` : ''}
   </section>
 
   <section class="section">
@@ -671,7 +671,7 @@ async function pageOverview(view) {
 
   <section class="section">
     ${sectionHead('Data Sources for This Report', '')}
-    ${r.recalculated ? callout(r.recalculated) : callout(`<strong>Dari mana angka-angka ini?</strong> Angka kesehatan, tier, dan event diambil dari laporan bulanan ${ORG.short} (${esc(r.source)}). Daftar churn, kontributor, dan target berasal dari PDF Monthly Meeting Oktober. Profil member berasal dari database registrasi (Google Form, Eligibility = TRUE). Penjelasan lengkap definisi, rumus, dan catatan tim ada di halaman <a class="link" href="#/method">Methodology &amp; Notes</a>.`)}
+    ${r.recalculated ? callout(r.recalculated) : callout(`<strong>Dari mana angka-angka ini?</strong> Seluruh angka kesehatan, tier, event, status churn, dan profil member dihitung langsung dari <strong>2 Google Spreadsheets</strong> (Database Member &amp; Master Event) dan <strong>export chat WhatsApp</strong>. Penjelasan lengkap definisi dan rumus ada di halaman <a class="link" href="#/method">Methodology &amp; Notes</a>.`)}
   </section>`;
   outlookInto('#ov-pace-box', outlookPace);
 
@@ -694,11 +694,11 @@ function trendCharts(h, people) {
   const t = T(), M = h.months, labels = M.map(m => m.label), trendKeys = {};
   const flagTip = m => m.flags?.length ? `<div class="tt-cov">${m.flags.map(esc).join('<br>')}</div>` : '';
   mountChart($('#c-trend-chs'), baseOpt({ grid: { left: 8, right: 24, top: 24, bottom: 8, containLabel: true },
-    tooltip: richTooltip(ps => { const m = M[(Array.isArray(ps) ? ps[0] : ps).dataIndex]; return ttHead(m.label, m.chs ?? 'tidak tercatat', `Sumber: ${esc(m.file)}, hal. ${m.chs_page}`) + flagTip(m) + `<div class="tt-none">Skor ini gabungan empat dimensi, bukan hitungan orang. Siapa di balik tiap dimensi ada di kartu D1–D4 dan grafik komposisi tier di bawah.</div></div>`; }, 'axis'),
+    tooltip: richTooltip(ps => { const m = M[(Array.isArray(ps) ? ps[0] : ps).dataIndex]; return ttHead(m.label, m.chs ?? 'tidak tercatat', 'Dihitung dari 2 Google Spreadsheets + WhatsApp') + flagTip(m) + `<div class="tt-none">Skor ini gabungan empat dimensi, bukan hitungan orang. Siapa di balik tiap dimensi ada di kartu D1–D4 dan grafik komposisi tier di bawah.</div></div>`; }, 'axis'),
     xAxis: axisCat(labels), yAxis: axisVal({ min: 50, max: 70 }),
     series: [{ type: 'line', connectNulls: false, symbolSize: 9, lineStyle: { width: 2, color: t.brand }, itemStyle: { color: t.brand }, label: { show: true, position: 'top', color: t.ink, fontWeight: 700 }, data: M.map(m => m.chs) }] }));
   mountChart($('#c-trend-mem'), baseOpt({ grid: { left: 8, right: 24, top: 24, bottom: 8, containLabel: true },
-    tooltip: richTooltip(ps => { const m = M[(Array.isArray(ps) ? ps[0] : ps).dataIndex]; const l = (people?.[m.period]?.registered || []).map(i => S.byId?.[i]).filter(Boolean); const k = trendKeys[`reg${m.period}`] ||= group(`Member s/d ${m.label}`, 'Eligible, terdaftar s/d akhir bulan, belum churn.', l); return ttHead(m.label, `${m.existing} member`, `Eligible ${m.eligible} · churn ${m.churned} · retensi ${m.retention_pct}%<br>Sumber: ${esc(m.file)}, hal. ${m.key_page}`) + flagTip(m) + (admin() ? `<div class="tt-sub" style="margin-top:8px">Member eligible terdaftar s/d akhir bulan (database)</div>${ttMembers(l, k)}` : '') + '</div>'; }, 'axis'),
+    tooltip: richTooltip(ps => { const m = M[(Array.isArray(ps) ? ps[0] : ps).dataIndex]; const l = (people?.[m.period]?.registered || []).map(i => S.byId?.[i]).filter(Boolean); const k = trendKeys[`reg${m.period}`] ||= group(`Member s/d ${m.label}`, 'Eligible, terdaftar s/d akhir bulan, belum churn.', l); return ttHead(m.label, `${m.existing} member`, `Eligible ${m.eligible} · churn ${m.churned} · retensi ${m.retention_pct}%<br>Sumber: Master CRM Google Sheet`) + flagTip(m) + (admin() ? `<div class="tt-sub" style="margin-top:8px">Member eligible terdaftar s/d akhir bulan (database)</div>${ttMembers(l, k)}` : '') + '</div>'; }, 'axis'),
     xAxis: axisCat(labels), yAxis: axisVal({ min: 250 }),
     series: [{ name: 'Existing', type: 'line', symbolSize: 8, lineStyle: { width: 2, color: t.brand }, itemStyle: { color: t.brand }, label: { show: true, position: 'top', color: t.ink, fontWeight: 700 }, data: M.map(m => m.existing) },
       { name: 'Eligible', type: 'line', symbolSize: 6, lineStyle: { width: 2, color: t.tier[3], type: 'dashed' }, itemStyle: { color: t.tier[3] }, data: M.map(m => m.eligible) }] }));
@@ -707,7 +707,7 @@ function trendCharts(h, people) {
     tooltip: richTooltip(p => { const m = valid[p.dataIndex], tot = m.tiers.reduce((a, b) => a + b, 0), tier = p.seriesName, i = TIERS.indexOf(tier);
       const l = (people?.[m.period]?.tiers?.[tier] || []).map(x => S.byId?.[x]).filter(Boolean);
       const k = trendKeys[`${m.period}${tier}`] ||= group(`${tier} · ${m.label}`, 'Tier dihitung dari poin kumulatif s/d akhir bulan (data mentah).', l);
-      return ttHead(`${tier} · ${m.label}`, `${m.tiers[i]} (${pct(m.tiers[i], tot)})`, `Laporan ${m.label}: ${m.tiers[i]} dari ${tot} member · hal. ${m.tiers_page}`) + flagTip(m) + (admin() ? `<div class="tt-sub" style="margin-top:8px">Hitung ulang dari data mentah, akhir ${m.label}</div>${ttMembers(l, k)}` : '') + '</div>'; }),
+      return ttHead(`${tier} · ${m.label}`, `${m.tiers[i]} (${pct(m.tiers[i], tot)})`, `${m.label}: ${m.tiers[i]} dari ${tot} member aktif`) + flagTip(m) + (admin() ? `<div class="tt-sub" style="margin-top:8px">Dihitung dari 2 Google Spreadsheets + WhatsApp, akhir ${m.label}</div>${ttMembers(l, k)}` : '') + '</div>'; }),
     xAxis: axisCat(valid.map(m => m.label)), yAxis: axisVal({ max: 100, axisLabel: { formatter: '{value}%', color: t.muted } }),
     series: TIERS.map((x, i) => ({ name: x, type: 'bar', stack: 'tier', barMaxWidth: 48, itemStyle: { color: t.tier[i], borderColor: t.surface, borderWidth: 1 }, data: valid.map(m => +(m.tiers[i] / m.tiers.reduce((a, b) => a + b, 0) * 100).toFixed(1)) })).reverse() }),
     p => { const k = trendKeys[`${valid[p.dataIndex].period}${p.seriesName}`]; if (admin() && k) openDrawer(GROUPS[k]); });
@@ -1299,7 +1299,7 @@ async function pageSegments(view) {
     ${sectionHead('Engagement by Segment', 'Persentase dari member aktif di masing-masing segmen (kumulatif).')}
     <div class="card"><div id="c-seg" class="chart tall"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
   </section>
-  ${o.mekari_users ? `<section class="section">${sectionHead('Business Profile by Segment', `Seberapa dekat member dengan ekosistem ${ORG.product}. Sumber: PDF Monthly Meeting Oktober.`)}
+  ${o.mekari_users ? `<section class="section">${sectionHead('Business Profile by Segment', `Seberapa dekat member dengan ekosistem ${ORG.product}. Sumber: Google Form registrasi member.`)}
     <div class="grid g2"><div class="card"><div class="card-head"><div><div class="card-title">${ORG.product} product users</div><div class="card-sub">Jumlah member dan penambahan bulan ini</div></div></div><div id="c-mekari" class="chart short"></div></div>
     <div class="card"><div class="card-head"><div><div class="card-title">Enterprise / C-level</div><div class="card-sub">Member dari perusahaan enterprise atau jabatan C-level</div></div></div><div id="c-ent" class="chart short"></div></div></div></section>` : ''}
   ${segmentIndicators(ms, r)}
@@ -1334,8 +1334,8 @@ async function pageSegments(view) {
       });
       c.setOption({ tooltip: boundTip(tip, el) });
     };
-    named($('#c-mekari'), `Pengguna ${ORG.product}`, s => o.mekari_users[s].n, m => (m.mekari || '').startsWith('Yes'), n => `Angka dari PDF. Di database registrasi ${n} member menjawab "Yes" sebagai pengguna ${ORG.product}.`);
-    named($('#c-ent'), 'Enterprise / C-level', s => o.enterprise[s], m => m.enterprise === 'Enterprise / C-level', n => `Angka dari PDF. Di database registrasi ${n} member ditandai Enterprise.`);
+    named($('#c-mekari'), `Pengguna ${ORG.product}`, s => o.mekari_users[s].n, m => (m.mekari || '').startsWith('Yes'), n => `Dari database registrasi: ${n} member menjawab "Yes" sebagai pengguna ${ORG.product}.`);
+    named($('#c-ent'), 'Enterprise / C-level', s => o.enterprise[s], m => m.enterprise === 'Enterprise / C-level', n => `Dari database registrasi: ${n} member ditandai Enterprise / C-level.`);
   }
 }
 
