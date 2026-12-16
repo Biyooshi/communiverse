@@ -3390,4 +3390,111 @@ async function watchSheets() {
   check();
   setInterval(check, 20_000);
 }
+
+// =====================================================================
+// PWA: service worker, update toast, install UX, offline banner
+// =====================================================================
+function initPwa() {
+  const isStandalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+  document.documentElement.classList.toggle('standalone', isStandalone);
+
+  // Offline status banner (no member data is ever cached)
+  const syncOnline = () => {
+    const off = !navigator.onLine;
+    document.body.classList.toggle('offline', off);
+    let el = $('#offline-banner');
+    if (off && !el) {
+      el = document.createElement('div');
+      el.id = 'offline-banner';
+      el.className = 'offline-banner';
+      el.innerHTML = '<span>Anda sedang offline — data terbaru menunggu koneksi.</span><button type="button" class="btn sm ghost" id="offline-retry">Coba lagi</button>';
+      document.body.appendChild(el);
+      $('#offline-retry').onclick = () => location.reload();
+    } else if (!off && el) {
+      el.remove();
+    }
+  };
+  addEventListener('online', syncOnline);
+  addEventListener('offline', syncOnline);
+  syncOnline();
+
+  if (window.CV_ANON) return; // static public demo never registers a service worker
+
+  // Service worker registration + safe update prompt
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        document.body.dataset.sw = 'ready';
+        const showUpdate = (nw) => {
+          if ($('#pwa-update-bar')) return;
+          const bar = document.createElement('div');
+          bar.id = 'pwa-update-bar';
+          bar.className = 'pwa-update-bar';
+          bar.innerHTML = '<span>Versi baru tersedia</span><button type="button" class="btn sm" id="pwa-reload-btn">Muat ulang</button>';
+          document.body.appendChild(bar);
+          $('#pwa-reload-btn').onclick = () => nw.postMessage({ type: 'SKIP_WAITING' });
+        };
+        if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) showUpdate(nw);
+          });
+        });
+        let reloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (reloading || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+          reloading = true;
+          location.reload();
+        });
+      } catch (_) {}
+    });
+  }
+
+  // Install button (Chromium) & one-time iOS Safari hint
+  let deferredInstall = null;
+  const mountInstallBtn = () => {
+    const foot = $('#sidebar-foot');
+    if (!foot || isStandalone || $('#pwa-install-btn') || !deferredInstall) return;
+    const btn = document.createElement('button');
+    btn.id = 'pwa-install-btn';
+    btn.type = 'button';
+    btn.className = 'btn ghost sm pwa-install-btn';
+    btn.textContent = 'Install app';
+    btn.onclick = async () => {
+      if (!deferredInstall) return;
+      deferredInstall.prompt();
+      try { await deferredInstall.userChoice; } catch (_) {}
+      deferredInstall = null;
+      btn.remove();
+    };
+    foot.appendChild(btn);
+  };
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    mountInstallBtn();
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstall = null;
+    $('#pwa-install-btn')?.remove();
+    toast('Aplikasi terpasang.');
+  });
+  const obs = new MutationObserver(() => mountInstallBtn());
+  const footEl = $('#sidebar-foot');
+  if (footEl) obs.observe(footEl, { childList: true });
+
+  const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (isIos && !isStandalone && !store.get('cv-ios-hint')) {
+    const hint = document.createElement('div');
+    hint.className = 'pwa-ios-hint';
+    hint.innerHTML = `<div class="grow">Pasang <b>${esc(ORG.short)}</b> di Layar Utama: ketuk <b>Bagikan</b> lalu pilih <b>Tambah ke Layar Utama</b>.</div><button type="button" class="icon-btn sm" id="ios-hint-close" aria-label="Tutup">×</button>`;
+    document.body.appendChild(hint);
+    $('#ios-hint-close').onclick = () => { store.set('cv-ios-hint', '1'); hint.remove(); };
+  }
+}
+
+initPwa();
 boot();

@@ -1,4 +1,12 @@
 /* Communiverse Intelligence — design tokens, light & dark */
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  src: url('fonts/plus-jakarta-sans.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
   --page: #f5f4fa; --surface: #ffffff; --surface-2: #f8f7fc; --surface-3: #efedf8;
@@ -801,3 +809,21 @@ body.nav-open { overflow: hidden; }
   .modal { max-height: 94dvh; }
   .palette-wrap { padding-top: 3vh; }
 }
+
+/* ---------- PWA standalone, offline banner & install UX ---------- */
+@media (display-mode: standalone) {
+  .pwa-install-btn { display: none !important; }
+}
+html.standalone .pwa-install-btn { display: none !important; }
+.pwa-install-btn { width: 100%; margin-top: 8px; justify-content: center; gap: 6px; }
+.offline-banner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 95; display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: var(--warn-soft); color: var(--warn); border-top: 1px solid var(--warn);
+  font-size: 13px; font-weight: 600; }
+.pwa-update-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 96;
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--ink); color: var(--surface);
+  box-shadow: var(--shadow-lg); font-size: 13px; font-weight: 600; }
+.pwa-update-bar .btn { padding: 5px 12px; min-height: 30px; font-size: 12px; }
+.pwa-ios-hint { position: fixed; left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 94;
+  max-width: 420px; margin: 0 auto; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink2); }
+body.offline button[type="submit"], body.offline .btn[data-write="1"] { opacity: .5; pointer-events: none; }
