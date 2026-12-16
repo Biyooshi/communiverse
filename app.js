@@ -252,8 +252,10 @@ function memberRow(m, right = '') {
 }
 function table(headers, rows, opts = {}) {
   const th = headers.map(h => `<th class="${h.r ? 'r' : ''}">${esc(h.t)}</th>`).join('');
-  const tr = rows.map((r, i) => `<tr class="${opts.links?.[i] ? 'rowlink' : ''}" ${opts.links?.[i] ? `data-href="${opts.links[i]}"` : ''}>${r.map((c, j) => `<td class="${headers[j].r ? 'r num' : ''}">${c}</td>`).join('')}</tr>`).join('');
-  return `<div class="tbl-wrap"><table class="tbl"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`;
+  // wide text tables (4+ columns, no number columns) stack into one block per row on phones, so contacts and buttons are never hidden off to the right
+  const stack = opts.stack ?? (headers.length >= 4 && !headers.some(h => h.r));
+  const tr = rows.map((r, i) => `<tr class="${opts.links?.[i] ? 'rowlink' : ''}" ${opts.links?.[i] ? `data-href="${opts.links[i]}"` : ''}>${r.map((c, j) => `<td class="${headers[j].r ? 'r num' : ''}"${stack && j && headers[j].t ? ` data-label="${esc(headers[j].t)}"` : ''}>${c}</td>`).join('')}</tr>`).join('');
+  return `<div class="tbl-wrap"><table class="tbl${stack ? ' stack' : ''}"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`;
 }
 function empty(title, text, ic = 'info') { return `<div class="empty">${icon(ic, 'i')}<h3>${esc(title)}</h3><p>${text}</p></div>`; }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
@@ -388,7 +390,6 @@ document.addEventListener('click', () => TIP.classList.remove('show'));
 // ---------- navigation ----------
 const ROUTES = [
   { id: 'overview', label: 'Overview', icon: 'home', group: 'Analytics' },
-  { id: 'outlook', label: 'Outlook', icon: 'spark', group: 'Analytics' },
   { id: 'members', label: 'Members', icon: 'users', group: 'Analytics' },
   { id: 'conversations', label: 'Topics', icon: 'chat', group: 'Analytics' },
   { id: 'events', label: 'Activities', icon: 'calendar', group: 'Analytics' },
@@ -401,7 +402,7 @@ const ROUTES = [
 // the public GitHub Pages demo without the Admin bundle only has anonymized snapshots of these pages
 const PUBLIC_PAGES = ['overview', 'events', 'event', 'ev', 'method'];
 // old links keep working: pages that became sections
-const REDIRECTS = { meeting: '#/report', segments: '#/members/segments', tiers: '#/members/tiers', activate: '#/actions/engagement' };
+const REDIRECTS = { meeting: '#/report', outlook: '#/overview', segments: '#/members/segments', tiers: '#/members/tiers', activate: '#/actions/engagement' };
 // pages with many views: one section at a time, picked with buttons (owner feedback 29 Nov 2026)
 function sectionTabs(base, sections, active) {
   return `<div class="sec-tabs" role="tablist">${sections.map(x => `<a class="sec-tab ${x.id === active ? 'on' : ''}" role="tab" href="#/${base}${x.id === sections[0].id ? '' : `/${x.id}`}">${x.icon ? icon(x.icon) : ''}${esc(x.label)}${x.count != null ? `<span class="count">${x.count}</span>` : ''}</a>`).join('')}</div>`;
@@ -444,12 +445,32 @@ function setCrumbs(parts) {
 }
 
 // An account can be limited to some parts of the app (set on the Users page); the server refuses the rest as well
-const SECTION_LABEL = { overview: 'Overview', outlook: 'Outlook', members: 'Members', conversations: 'Topics', events: 'Activities', report: 'Monthly Report', actions: 'Action Center', data: 'Data & Sources', method: 'Methodology & Notes' };
+const SECTION_LABEL = { overview: 'Overview', members: 'Members', conversations: 'Topics', events: 'Activities', report: 'Monthly Report', actions: 'Action Center', data: 'Data & Sources', method: 'Methodology & Notes' };
 const sectionOf = page => page === 'member' ? 'members' : ['event', 'ev', 'sheet', 'types'].includes(page) ? 'events' : page;
 const mayOpen = page => !S.user?.sections || !SECTION_LABEL[sectionOf(page)] || S.user.sections.includes(sectionOf(page));
 
 let routeSeq = 0;
+// Some phone extensions (PopUpOFF, Browsec, uBlock origin) rewrite position: sticky/fixed to absolute. An absolute top bar leaves the
+// page flow and covers the first lines of every page, so when that happens the bar goes back into the flow (it just scrolls away).
+function guardBars() {
+  const bar = $('.topbar');
+  if (!bar || (!document.documentElement.classList.contains('flat-bars') && getComputedStyle(bar).position !== 'absolute' && bar.style.position !== 'absolute')) return;
+  document.documentElement.classList.add('flat-bars');
+  bar.style.removeProperty('position');   // the extension writes it inline with !important, which no stylesheet rule can beat
+  if (matchMedia('(min-width: 901px)').matches) $('.sidebar')?.style.removeProperty('position');
+  followScroll();
+}
+// The same extension turns every other position: fixed (side menu, member panel, modals, tooltips, toast, back-to-top) into absolute, which pins
+// them to the top of the page instead of the screen. They are moved by the scroll offset instead, through the `translate` property (--sx/--sy).
+// (Not the tooltips, info pops and the tour: placePop(), the tooltip code and tourPlace() already add the scroll offset themselves.)
+let followOn = false;
+function followScroll() {
+  if (followOn) return; followOn = true;
+  const set = () => { const st = document.documentElement.style; st.setProperty('--sx', `${scrollX}px`); st.setProperty('--sy', `${scrollY}px`); };
+  set(); addEventListener('scroll', set, { passive: true }); addEventListener('resize', set);
+}
 async function route() {
+  guardBars(); setTimeout(guardBars, 700); setTimeout(guardBars, 2500);   // the extension may act after the first paint
   const mySeq = ++routeSeq;
   const { page, arg } = parseHash();
   if (!mayOpen(page)) { location.replace('#/' + S.user.sections[0]); return; }
@@ -465,7 +486,7 @@ async function route() {
   const view = $('#view');
   view.innerHTML = '<div class="skeleton"></div><div class="grid g4" style="margin-top:16px"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
   try {
-    const fn = { overview: pageOverview, outlook: pageOutlook, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, types: pageEventTypes, report: pageReport, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
+    const fn = { overview: pageOverview, members: pageMembersHub, conversations: pageConversations, member: pageMember, events: pageEvents, event: pageEvent, ev: pageAppEvent, sheet: pageSheetEvent, types: pageEventTypes, report: pageReport, actions: pageActions, data: pageDataHub, users: pageUsers, method: pageMethod }[page] || pageOverview;
     await fn(view, arg);
     if (mySeq !== routeSeq) return;
     scrollTo({ top: 0 });
@@ -509,34 +530,32 @@ const DIM_TEXT = {
 };
 
 // The months ahead, read from the data already held (owner request 8 Dec 2026). Patterns, not predictions.
-async function pageOutlook(view) {
-  const o = await api('/api/outlook');
-  setCrumbs([['Outlook', '#/outlook']]);
-  const num = v => Number(v).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+// Outlook used to be its own page (removed Dec 2026). Its useful parts moved: the usual-month figures to Monthly Report, the pace of the running month to Overview.
+const outNum = v => Number(v).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+function outlookTrend(o) {
   const DIR = { up: ['up', 'Naik'], down: ['down', 'Turun'], flat: ['flat', 'Relatif tetap'] };
-  if (!o.months.length) { view.innerHTML = `${pageHead('Looking Ahead', 'Outlook', 'Belum ada bulan lengkap untuk dibandingkan.')}${callout('Halaman ini terisi setelah data mencakup minimal satu bulan penuh.', 'warn')}`; return; }
-  const first = o.months[0].label, last = o.months[o.months.length - 1].label;
+  const last = o.months[o.months.length - 1].label, now = o.pace[o.pace.length - 1];
+  return `<section class="section" id="rp-trend">${sectionHead('Usual Month · Last 6 Months', `Pola ${esc(o.months[0].label)} sampai ${esc(last)}, bukan ramalan. Pakai sebagai pembanding: kalau bulan berjalan jauh di bawah kisaran, berarti perlu tindakan.`)}
+    <div class="grid g3">${o.baseline.map(b => kpi({ label: b.label, value: outNum(b.typical), delta: { dir: DIR[b.direction][0], text: DIR[b.direction][1] },
+      desc: `Kisaran ${outNum(b.low)}–${outNum(b.high)}. Rata-rata 3 bulan terakhir ${outNum(b.recent)}, sebelumnya ${outNum(b.before)}.` })).join('')}</div>
+    <div style="margin-top:12px">${table([{ t: 'Month' }, { t: 'New members', r: true }, { t: 'Left', r: true }, { t: 'Sent a message', r: true }, { t: 'Messages', r: true }, { t: 'Activities', r: true }, { t: 'Attended', r: true }, { t: 'Health Score', r: true }],
+      o.months.map(m => [esc(m.label), m.new, m.churn, m.talkers, outNum(m.messages), m.events, m.attendees, outNum(m.chs)]))}</div>
+    <p class="kpi-desc" style="margin-top:8px">Semua bulan di sini dihitung ulang dengan cara yang sama. ${o.partial ? `Chat bulan berjalan hanya sampai ${now.days} ${esc(o.partial.label.split(' (')[0])}. ` : ''}Daftar churn terakhir tercatat ${esc(o.churn_until || '—')}, jadi bulan sesudahnya belum bisa dinilai.</p></section>`;
+}
+function outlookPace(o) {
+  if (!o.partial) return '';
   const now = o.pace[o.pace.length - 1], past = o.pace.slice(0, -1);
   const mid = key => { const v = past.map(x => x[key]).sort((a, b) => a - b); return (v[Math.floor((v.length - 1) / 2)] + v[Math.ceil((v.length - 1) / 2)]) / 2; };
-  const op = o.opportunities;
-  view.innerHTML = `
-  ${pageHead('Looking Ahead', 'Outlook', `Gambaran untuk bulan-bulan berikutnya dari data yang sudah ada: ${esc(first)} sampai ${esc(last)}.`)}
-  ${callout('Ini <strong>pola dari bulan-bulan sebelumnya, bukan ramalan</strong>. Pakai sebagai pembanding: kalau bulan berjalan jauh di bawah kisaran, berarti perlu tindakan. Semua bulan di halaman ini dihitung ulang dengan cara yang sama.', 'warn')}
-  <section class="section">${sectionHead('A Usual Month', 'Nilai tengah dan kisaran enam bulan lengkap terakhir. Arah membandingkan rata-rata tiga bulan terakhir dengan tiga bulan sebelumnya.')}
-    <div class="grid g3">${o.baseline.map(b => kpi({ label: b.label, value: num(b.typical), delta: { dir: DIR[b.direction][0], text: DIR[b.direction][1] },
-      desc: `Kisaran ${num(b.low)}–${num(b.high)}. Rata-rata 3 bulan terakhir ${num(b.recent)}, sebelumnya ${num(b.before)}.` })).join('')}</div></section>
-  <section class="section">${sectionHead('Month by Month', '')}
-    ${table([{ t: 'Month' }, { t: 'New members', r: true }, { t: 'Left', r: true }, { t: 'Sent a message', r: true }, { t: 'Messages', r: true }, { t: 'Activities', r: true }, { t: 'Attended', r: true }, { t: 'Health Score', r: true }],
-      o.months.map(m => [esc(m.label), m.new, m.churn, m.talkers, num(m.messages), m.events, m.attendees, num(m.chs)]))}</section>
-  ${o.partial ? `  <section class="section">${sectionHead(`${esc(o.partial.label)}: Pace So Far`, `Chat ${o.partial.days} hari pertama dibandingkan ${o.partial.days} hari pertama bulan-bulan sebelumnya (tanpa tim internal).`)}
-    <div class="grid g2">${kpi({ label: `Messages, first ${o.partial.days} days`, value: num(now.messages), desc: `Biasanya sekitar ${num(mid('messages'))}.` })}${kpi({ label: `People who wrote, first ${o.partial.days} days`, value: num(now.senders), desc: `Biasanya sekitar ${num(mid('senders'))}.` })}</div>
-    <div style="margin-top:12px">${table([{ t: 'Month' }, { t: 'Messages', r: true }, { t: 'People', r: true }], o.pace.map(p => [esc(p.label), num(p.messages), p.senders]))}</div></section>` : ''}
-  <section class="section">${sectionHead('Already on the Calendar', KULA ? /*own<*/`Pendaftaran di sheet Master Event untuk activity setelah ${esc(last)} (dibaca otomatis dari sheet).`/*>own*/ : `Pendaftaran untuk activity setelah ${esc(last)}.`)}
-    ${table([{ t: 'Activity' }, { t: 'Date' }, { t: 'Registrants', r: true }, { t: `${ORG.short} members`, r: true }], o.scheduled.map(e => [esc(e.name), tgl(e.date), e.registrants, e.members]))}
-    <p class="kpi-desc" style="margin-top:8px">Registrasi member eligible setelah ${esc(last)}: ${o.registrations.map(r => `${esc(r.label)} ${r.count}`).join(' · ') || 'belum ada'}.</p></section>
-  <section class="section">${sectionHead('Where to Act', `Posisi ${num(op.active)} member aktif di akhir ${esc(last)}.`, admin() ? `<a class="link" href="#/actions">Action Center ${icon('right')}</a>` : '')}
-    <div class="grid g4">${kpi({ label: 'Close to Engaged', value: num(op.to_engaged), desc: `Observer yang kurang paling banyak ${ORG.points.event} poin. Satu kali hadir cukup.` })}${kpi({ label: 'Close to Contributor', value: num(op.to_contributor), desc: `Engaged yang kurang paling banyak ${ORG.points.event} poin.` })}${kpi({ label: 'Attended once', value: num(op.once), desc: 'Calon peserta berulang: undang lagi.' })}${kpi({ label: 'Never took part', value: num(op.never), desc: 'Belum pernah chat maupun hadir.' })}</div></section>
-  <section class="section">${sectionHead('Limits', '')}${callout(`${o.partial ? `Chat hanya sampai ${now.days} ${esc(o.partial.label.split(' (')[0])}. ` : ''}Daftar churn terakhir tercatat ${esc(o.churn_until || '—')}, jadi bulan sesudahnya belum bisa dinilai. Activity setelah ${esc(last)} belum masuk perbandingan bulanan ini.`)}</section>`;
+  return `<section class="section" id="ov-pace">${sectionHead(`${esc(o.partial.label)}: Pace So Far`, `Chat ${o.partial.days} hari pertama dibandingkan ${o.partial.days} hari pertama bulan-bulan sebelumnya (tanpa tim internal).`)}
+    <div class="grid g2">${kpi({ label: `Messages, first ${o.partial.days} days`, value: outNum(now.messages), desc: `Biasanya sekitar ${outNum(mid('messages'))}.` })}${kpi({ label: `People who wrote, first ${o.partial.days} days`, value: outNum(now.senders), desc: `Biasanya sekitar ${outNum(mid('senders'))}.` })}</div></section>`;
+}
+// fills a placeholder after the page is drawn; a page the account may not read the figures for simply stays without the block
+async function outlookInto(sel, build) {
+  try {
+    const o = await api('/api/outlook');
+    const box = $(sel);
+    if (box && o.months.length) box.innerHTML = build(o);
+  } catch { /* the block is optional */ }
 }
 
 async function pageOverview(view) {
@@ -598,6 +617,8 @@ async function pageOverview(view) {
     </div>
   </section>
 
+  <div id="ov-pace-box"></div>
+
   <section class="section">
     ${sectionHead('Four Health Dimensions', 'Community Health Score adalah gabungan berbobot dari empat dimensi berikut. Semakin tinggi persentasenya, semakin sehat komunitas.', `<a class="link" href="#/method">See formula ${icon('right')}</a>`)}
     <div class="grid g4">${r.dimensions.map(d => `<div class="card dim-card">
@@ -652,6 +673,7 @@ async function pageOverview(view) {
     ${sectionHead('Data Sources for This Report', '')}
     ${r.recalculated ? callout(r.recalculated) : callout(`<strong>Dari mana angka-angka ini?</strong> Angka kesehatan, tier, dan event diambil dari laporan bulanan ${ORG.short} (${esc(r.source)}). Daftar churn, kontributor, dan target berasal dari PDF Monthly Meeting Oktober. Profil member berasal dari database registrasi (Google Form, Eligibility = TRUE). Penjelasan lengkap definisi, rumus, dan catatan tim ada di halaman <a class="link" href="#/method">Methodology &amp; Notes</a>.`)}
   </section>`;
+  outlookInto('#ov-pace-box', outlookPace);
 
   // CHS gauge
   const t = T();
@@ -1560,7 +1582,8 @@ async function pageReport(view) {
   const picker = `<select class="select" id="rp-month" aria-label="Bulan report">${$('#period').innerHTML}</select>`;
   const actions = `${picker}${d.can_edit ? ` <button type="button" class="btn ghost" id="rp-edit" aria-pressed="false">${icon('edit')} Isi data laporan</button>` : ''}${d.pdf ? ` <a class="btn" id="rp-pdf" href="${link}" download>${icon('upload')} Export PDF</a>` : ''}`;
   view.innerHTML = `${pageHead('Monthly', 'Monthly Report', `<span id="rp-lead"></span>`, `<div class="rp-actions">${actions}</div>`)}
-    <div id="rp-miss"></div><div class="rp-wrap" id="rp-wrap"><div id="rp-side"></div><div id="rp-body"></div></div>`;
+    <div id="rp-miss"></div><div class="rp-wrap" id="rp-wrap"><div id="rp-side"></div><div id="rp-body"></div></div><div id="rp-trend-box"></div>`;
+  outlookInto('#rp-trend-box', outlookTrend);
   const draw = () => {
     disposeCharts();
     $('#rp-lead').textContent = `Laporan ${d.label}. Export PDF membuat ${d.slides} slide dengan format Monthly Meeting.`;
@@ -2574,7 +2597,7 @@ async function pageMethod(view) {
   ${KULA ? /*own<*/`  <section class="section">${sectionHead('4. Data Limitations', 'Hal yang belum bisa dihitung di aplikasi ini dan apa yang dibutuhkan.')}
     <div class="grid g2">
       ${callout('<strong>Poin dan tier seluruh member</strong> kini dihitung dari export WhatsApp (2 Des) dan sheet Master Event. Hasilnya mereproduksi 37 dari 37 skor yang tercantum di laporan Oktober — rinciannya di Data &amp; Sumber.', 'good', 'check')}
-      ${callout('<strong>Status keanggotaan</strong> (Pending, General, Fully onboard) dan tanggal join grup ada di tab Master CRM, yang belum tersedia. Karena itu basis "member aktif" aplikasi (eligible belum churn) sedikit lebih besar dari basis laporan (475).', 'warn', 'alert')}
+      ${callout('<strong>Status keanggotaan</strong> (Pending, General, Fully onboard) dan tanggal join grup kini dibaca otomatis dari tab Master CRM — lihat Members › Status. Angka laporan Oktober (basis 475 member aktif) dibiarkan sesuai deck yang sudah dipresentasikan, jadi bisa berbeda dari daftar member terkini.', 'good', 'check')}
       ${callout('<strong>Slide yang tidak diperbarui</strong> di deck bulanan: tier Juni identik dengan Mei, dan slide Health Score Agustus identik kata per kata dengan Juli. Angka itu tidak dipakai di grafik tren.', 'warn', 'alert')}
       ${callout('<strong>Perbedaan definisi antar-sumber</strong>: PDF mencatat 480 existing member, sedangkan laporan HTML memakai base 475 member aktif (499 onboard − 24 churn). Keduanya ditampilkan apa adanya.')}
       ${callout('<strong>Pencocokan nama</strong> dilakukan dengan aturan ketat. Nama yang hanya berupa nama depan ditandai untuk dikonfirmasi; nama yang ambigu tidak ditautkan.')}
@@ -3043,13 +3066,6 @@ const TOURS = {
     ['h:Member Tier Distribution', 'Tiers', 'Member dikelompokkan dari poin aktivitas, dari Passive sampai Champion. Tujuannya menggerakkan mereka naik satu tingkat.'],
     ['h:Segment Health', 'Segments', `Perbandingan ${andList(SEGMENTS)}.`],
     ['h:Who Left', 'Churn', 'Member yang keluar. Dari profilnya bisa ditelusuri riwayat sebelum pergi.'],
-  ],
-  outlook: [
-    ['h:A Usual Month', 'What is normal', 'Nilai tengah dan kisaran enam bulan terakhir. Pakai sebagai pembanding bulan berjalan. Ini pola, bukan ramalan.'],
-    ['h:Month by Month', 'Month by month', 'Angka di balik kisaran tadi.'],
-    ['h:November', 'Pace so far', 'Bulan berjalan dibandingkan jumlah hari yang sama di bulan-bulan sebelumnya.'],
-    ['h:Already on the Calendar', 'Coming activities', 'Pendaftaran yang sudah masuk untuk activity berikutnya.'],
-    ['h:Where to Act', 'Where to act', 'Kelompok member yang paling mudah digerakkan sekarang.'],
   ],
   members: [
     ['.sec-tabs', 'Four views', 'Directory untuk mencari orang, Tiers untuk keaktifan, Segments untuk perbandingan, Shortlist untuk menyusun daftar kandidat.'],

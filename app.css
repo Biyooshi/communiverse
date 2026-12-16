@@ -68,6 +68,11 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 14px; padding: 12px 32px; background: color-mix(in srgb, var(--page) 85%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+html.flat-bars .topbar { position: relative !important; }   /* see guardBars() in app.js */
+html.flat-bars :is(.sidebar, .sidebar-backdrop, .drawer, .drawer-backdrop, .toast, .fab-top, .modal-bd, .palette-wrap) { translate: var(--sx, 0px) var(--sy, 0px); }   /* see followScroll(); .tip, .pop and the tour add the scroll offset themselves */
+html.flat-bars .drawer:not(.open) { display: none; }   /* waiting off to the right it would make the page twice as wide */
+@media (min-width: 901px) { html.flat-bars .sidebar { position: relative !important; } }   /* back into its grid column */
+@media (max-width: 480px) { .chips .chip { white-space: normal; max-width: 100%; } }   /* a long chip wraps instead of pushing the page wider */
 .crumbs { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; overflow: hidden; white-space: nowrap; }
 .crumbs a:hover { color: var(--ink); }
 .crumbs b { color: var(--ink); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
@@ -197,6 +202,15 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tbl tr.rowlink { cursor: pointer; }
 .tbl tr.rowlink:hover td { background: var(--surface-2); }
 .tbl .r { text-align: right; }
+@media (max-width: 900px) {
+  .tbl.stack thead { display: none; }
+  .tbl.stack, .tbl.stack tbody, .tbl.stack tr, .tbl.stack td { display: block; width: 100%; }
+  .tbl.stack tr { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .tbl.stack tr:last-child { border-bottom: 0; }
+  .tbl.stack td { border: 0; padding: 4px 0; overflow-wrap: anywhere; }
+  .tbl.stack td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+  .tbl.stack .select, .tbl.stack .input { max-width: 100%; }
+}
 
 /* charts */
 .chart { width: 100%; height: 300px; }
