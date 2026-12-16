@@ -3420,11 +3420,11 @@ function initPwa() {
 
   if (window.CV_ANON) return; // static public demo never registers a service worker
 
-  // Service worker registration + safe update prompt
+  // Service worker registration + instant update check across all installed devices
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', async () => {
       try {
-        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
         document.body.dataset.sw = 'ready';
         const showUpdate = (nw) => {
           if ($('#pwa-update-bar')) return;
@@ -3449,6 +3449,18 @@ function initPwa() {
           reloading = true;
           location.reload();
         });
+        // Proactively check for new app versions whenever user returns to the installed app (throttled 60s)
+        let lastCheck = Date.now();
+        const checkUpdate = () => {
+          if (document.hidden || !navigator.onLine) return;
+          const now = Date.now();
+          if (now - lastCheck < 60_000) return;
+          lastCheck = now;
+          reg.update().catch(() => {});
+        };
+        document.addEventListener('visibilitychange', checkUpdate);
+        window.addEventListener('focus', checkUpdate);
+        setInterval(() => { if (!document.hidden && navigator.onLine) reg.update().catch(() => {}); }, 15 * 60_000);
       } catch (_) {}
     });
   }
