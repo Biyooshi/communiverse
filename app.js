@@ -2925,7 +2925,7 @@ function showAuth(me = {}) {
       <label class="auth-keep"><input type="checkbox" name="remember" value="1" checked> Keep me signed in for 30 days</label>`}
     <div class="auth-err" id="auth-err" role="alert">${new URLSearchParams(location.search).get('login') === 'denied' ? 'Login Google tidak berhasil, atau akun itu dinonaktifkan. Coba lagi, atau hubungi admin.' : ''}</div>
     ${setup && !me.setup_allowed ? '' : `<button class="btn" type="submit" style="width:100%;padding:11px">${setup ? 'Create account & log in' : 'Log in'}</button>`}
-    <p class="auth-note">Data member bersifat pribadi. Jangan bagikan akun.</p></div></form>`;
+    <p class="auth-note">Data member bersifat pribadi. Jangan bagikan akun.${!window.CV_ANON && location.hostname !== 'demo.communiverse.id' ? '<br><a class="link" href="https://app.communiverse.id" style="margin-top:6px;display:inline-flex">Login sebagai Admin Communiverse →</a>' : ''}</p></div></form>`;
   document.querySelectorAll('.auth-wrap').forEach(x => x.remove());
   document.body.appendChild(box);
   const f = $('#auth-form');
