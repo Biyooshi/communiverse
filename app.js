@@ -439,12 +439,12 @@ function renderNav(active) {
     if (r.group !== grp) { grp = r.group; html += `<div class="nav-group">${grp}</div>`; }
     const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev' || active === 'sheet' || active === 'types') && r.id === 'events');  // section pages share their parent's id
     const cnt = null;
-    html += `<a class="nav-item ${on ? 'active' : ''}" href="#/${r.id}">${icon(r.icon)}<span>${r.label}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`;
+    html += `<a class="nav-item ${on ? 'active' : ''}" href="#/${r.id}" data-tip="${esc(r.label)}">${icon(r.icon)}<span>${r.label}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`;
   }
   if (admin()) html += `<div class="nav-group">Shortcuts</div><div class="shortcut-grid">${SHORTCUTS.map((x, i) => `<button class="sc-btn" data-shortcut="${i}" data-tip="${esc(x.label)}" aria-label="${esc(x.label)}">${icon(x.icon)}</button>`).join('')}</div>`;
   $('#nav').innerHTML = html;
-  $('#sidebar-foot').innerHTML = `<div class="user-box"><span class="avatar sm" style="background:var(--brand)">${esc(initials(S.user?.display_name || S.user?.username || ''))}</span><div style="min-width:0;flex:1"><div class="mcard-name" style="font-size:13px">${esc(S.user?.display_name || '')}</div><div class="kpi-desc" title="${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')} · ${esc(S.user?.username || '')}">${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')}</div></div><button class="icon-btn" id="logout-btn" data-tip="Log out" aria-label="Log out">${icon('out')}</button></div>
-    <div style="margin-top:10px">Versi ${esc(S.meta?.version || '')} · ${S.mode === 'client' ? 'Client view (read-only)' : `${esc(ROLE_LABEL[S.user?.role] || '')} view`}</div>`;
+  $('#sidebar-foot').innerHTML = `<div class="user-box"><span class="avatar sm" style="background:var(--brand)">${esc(initials(S.user?.display_name || S.user?.username || ''))}</span><div class="user-meta" style="min-width:0;flex:1"><div class="mcard-name" style="font-size:13px">${esc(S.user?.display_name || '')}</div><div class="kpi-desc" title="${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')} · ${esc(S.user?.username || '')}">${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')}</div></div><button class="icon-btn" id="logout-btn" data-tip="Log out" aria-label="Log out">${icon('out')}</button></div>
+    <div class="ver-line" style="margin-top:6px">v${esc(S.meta?.version || '')} · ${S.mode === 'client' ? 'Client view' : `${esc(ROLE_LABEL[S.user?.role] || '')}`}</div>`;
   $('#logout-btn').onclick = async () => { try { await api('/api/logout', { method: 'POST' }); } catch (e) {} location.hash = ''; location.reload(); };
 }
 function setCrumbs(parts) {
@@ -2245,7 +2245,7 @@ function openQuestionsModal(e, qs, reload) {
 // ACTION CENTER (CRM): follow-up per section + broadcast (owner feedback 29 Nov 2026)
 // =====================================================================
 const TEAM = ['Fuad', 'Gaby', 'Michelle', 'Raka', 'Jelia', 'Rinna', 'Biyooshi'];
-const CRM = { q: '', seg: '', status: '', owner: '', limit: 50, sub: 'inactive', aud: 'members:all', tpl: 'Halo {nickname}, ' };
+const CRM = { q: '', seg: '', status: '', owner: '', limit: 25, sub: 'inactive', aud: 'members:all', tpl: 'Halo {nickname},\n\n', bcLimit: 25, bcQ: '' };
 const waLink = (phone, text = '') => phone ? `https://wa.me/${String(phone).replace(/\D/g, '')}${text ? `?text=${encodeURIComponent(text)}` : ''}` : '';
 function downloadCsv(name, rows) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -2278,14 +2278,14 @@ function crmList(box, d, section, rows, { title, desc, segFilter = true, empty: 
     $('[data-count]', box).textContent = `${l.length} dari ${rows.length} · ${rows.filter(r => fu(r).status && fu(r).status !== 'To do').length} sudah ditindaklanjuti`;
     $('[data-list]', box).innerHTML = l.length ? table([{ t: 'Name' }, { t: 'Context' }, { t: 'Contact' }, { t: 'Follow-up' }], l.slice(0, CRM.limit).map(r => {
       const f = fu(r);
-      const who = r.m ? `<a class="link" href="#/member/${r.m.id}">${esc(r.m.name)}</a><div class="kpi-desc">${esc([r.m.role, r.m.company].filter(Boolean).join(' · '))}</div><div style="margin-top:4px">${segChip(r.m.segment)} ${r.m.tier ? tierChip(r.m.tier) : ''}</div>`
+      const who = r.m ? `<a class="link" href="#/member/${r.m.id}">${esc(r.m.name)}</a><div class="kpi-desc">${esc([r.m.role, r.m.company].filter(Boolean).join(' · '))}</div><div class="crm-chips">${segChip(r.m.segment)}${r.m.tier ? tierChip(r.m.tier) : ''}</div>`
         : `<b>${esc(r.name || '—')}</b><div class="kpi-desc">${esc(r.company || '')}</div>${r.link ? `<a class="link" href="${r.link}">${esc(r.linkText || 'Open')}</a>` : ''}`;
-      const contact = [r.phone ? `<a class="link" href="${waLink(r.phone)}" target="_blank" rel="noopener">WhatsApp</a> <span class="kpi-desc">${esc(r.phone)}</span>` : '', r.email ? `<a class="link" href="mailto:${esc(r.email)}">${esc(r.email)}</a>` : ''].filter(Boolean).join('<br>') || '<span class="muted">—</span>';
+      const contact = [r.phone ? `<div><a class="link" href="${waLink(r.phone)}" target="_blank" rel="noopener">WhatsApp</a> <span class="kpi-desc">${esc(r.phone)}</span></div>` : '', r.email ? `<div class="small"><a class="link" href="mailto:${esc(r.email)}">${esc(r.email)}</a></div>` : ''].filter(Boolean).join('') || '<span class="muted">—</span>';
       const follow = W ? `<div class="fu" data-key="${esc(r.key)}"><select class="select sm" data-fu="status">${d.statuses.map(x => `<option ${(f.status || 'To do') === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
           <input class="input sm" data-fu="owner" list="team-dl" placeholder="PIC" value="${esc(f.owner || '')}"><input class="input sm fu-note" data-fu="note" placeholder="Notes…" value="${esc(f.note || '')}"></div>${f.updated_at ? `<div class="kpi-desc">oleh ${esc(f.updated_by)} · ${tgl(f.updated_at)}</div>` : ''}`
         : `<span class="chip">${esc(f.status || 'To do')}</span>${f.owner ? `<div class="kpi-desc">PIC: ${esc(f.owner)}</div>` : ''}${f.note ? `<div class="kpi-desc">${esc(f.note)}</div>` : ''}`;
-      return [who, r.context, contact, follow];
-    })) : empty('No data', emptyText || 'Tidak ada yang cocok dengan filter ini.');
+      return [who, r.context, `<div class="crm-contact">${contact}</div>`, follow];
+    })).replace('<table class="tbl', '<table class="tbl tbl-crm') : empty('No data', emptyText || 'Tidak ada yang cocok dengan filter ini.');
     $('[data-more]', box).style.display = l.length > CRM.limit ? '' : 'none';
     $$('.fu', box).forEach(el => {
       const r = rows.find(x => x.key === el.dataset.key);
@@ -2297,8 +2297,8 @@ function crmList(box, d, section, rows, { title, desc, segFilter = true, empty: 
       };
     });
   };
-  $$('[data-f]', box).forEach(el => el[el.tagName === 'INPUT' ? 'oninput' : 'onchange'] = () => { CRM[el.dataset.f] = el.value; CRM.limit = 50; draw(); });
-  $('[data-more]', box).onclick = () => { CRM.limit += 50; draw(); };
+  $$('[data-f]', box).forEach(el => el[el.tagName === 'INPUT' ? 'oninput' : 'onchange'] = () => { CRM[el.dataset.f] = el.value; CRM.limit = 25; draw(); });
+  $('[data-more]', box).onclick = () => { CRM.limit += 25; draw(); };
   $('[data-export]', box).onclick = () => downloadCsv(`communiverse-${section}-${new Date().toISOString().slice(0, 10)}.csv`,
     [['name', 'nickname', 'phone', 'email', 'company', 'segment', 'tier', 'context', 'status', 'pic', 'note'],
       ...filtered().map(r => [r.m?.full || r.name, cleanNick(r.m?.full, r.m?.nick), r.phone, r.email, r.m?.company || r.company, r.m?.segment || '', r.m?.tier || '', r.plain || '', fu(r).status || 'To do', fu(r).owner || '', fu(r).note || ''])]);
@@ -2312,15 +2312,15 @@ async function pageActions(view, arg) {
   const sub = list => `<div class="sec-tabs sub">${list.map(t => `<a class="sec-tab ${t.id === CRM.sub ? 'on' : ''}" href="#/actions/engagement" data-sub="${t.id}">${esc(t.label)}<span class="count">${t.count}</span></a>`).join('')}</div>`;
   const engagement = box => {
     const lists = {
-      inactive: d.inactive.map(x => memberRowOf(d, x.id, `member:${x.id}:inactive`, `<b>${esc(x.suggest.action)}</b><div class="kpi-desc">${x.suggest.reasons.map(esc).join(' · ')}</div><span class="chip ${x.suggest.priority === 'Tinggi' ? 'bad' : x.suggest.priority === 'Sedang' ? 'warn' : ''}">Priority ${esc(PRIORITY_LABEL[x.suggest.priority] || x.suggest.priority)}</span>`, x.suggest.action)).filter(Boolean),
-      levelup: d.levelup.map(x => memberRowOf(d, x.id, `member:${x.id}:levelup`, `${tierChip(x.tier)} → ${tierChip(x.next)}<div class="kpi-desc" style="margin-top:4px">Skor ${x.score} · kurang <b>${x.gap} poin</b> — cukup 1× hadir activity atau 1 peran kontributor.</div>`, `${x.tier} -> ${x.next}, kurang ${x.gap} poin`)).filter(Boolean),
-      winback: d.winback.map(x => memberRowOf(d, x.id, `member:${x.id}:winback`, `<span class="chip bad">Churn ${tgl(x.churn)}</span>${x.exit_note ? `<div class="kpi-desc">"${esc(x.exit_note)}"</div>` : '<div class="kpi-desc">Tanyakan alasan keluar & masukan untuk komunitas.</div>'}`, `Churn ${x.churn}`)).filter(Boolean),
+      inactive: d.inactive.map(x => memberRowOf(d, x.id, `member:${x.id}:inactive`, `<b>${esc(x.suggest.action)}</b><div class="kpi-desc" style="margin-top:4px">${x.suggest.reasons.map(esc).join(' · ')}</div><div class="crm-chips"><span class="chip ${x.suggest.priority === 'Tinggi' ? 'bad' : x.suggest.priority === 'Sedang' ? 'warn' : ''}">Priority ${esc(PRIORITY_LABEL[x.suggest.priority] || x.suggest.priority)}</span></div>`, x.suggest.action)).filter(Boolean),
+      levelup: d.levelup.map(x => memberRowOf(d, x.id, `member:${x.id}:levelup`, `<div class="tier-arrow">${tierChip(x.tier)}<span class="muted">→</span>${tierChip(x.next)}</div><div class="kpi-desc">Skor ${x.score} · kurang <b>${x.gap} poin</b> (cukup 1× hadir event atau 1 peran kontributor).</div>`, `${x.tier} -> ${x.next}, kurang ${x.gap} poin`)).filter(Boolean),
+      winback: d.winback.map(x => memberRowOf(d, x.id, `member:${x.id}:winback`, `<div class="crm-chips" style="margin-top:0;margin-bottom:4px"><span class="chip bad">Churn ${tgl(x.churn)}</span></div>${x.exit_note ? `<div class="kpi-desc">"${esc(x.exit_note)}"</div>` : '<div class="kpi-desc">Tanyakan alasan keluar dan masukan untuk komunitas.</div>'}`, `Churn ${x.churn}`)).filter(Boolean),
     };
     const tabs = [{ id: 'inactive', label: 'Inactive members', count: lists.inactive.length }, { id: 'levelup', label: 'Level-up candidates', count: lists.levelup.length }, { id: 'winback', label: 'Win-back (churned)', count: lists.winback.length }];
     if (!lists[CRM.sub]) CRM.sub = 'inactive';
     const desc = { inactive: 'Member yang belum pernah aktif (tidak pernah kirim pesan WA & tidak pernah hadir activity), dengan saran langkah dari jawaban registrasinya.', levelup: `Member yang kurang ≤ ${20} poin untuk naik ke tier berikutnya. Satu kali hadir activity atau satu peran kontributor sudah cukup.`, winback: 'Member yang tercatat keluar dari komunitas. Hubungi untuk tahu alasannya dan peluang kembali.' };
     box.innerHTML = `${sub(tabs)}<div id="eng-body"></div>`;
-    $$('[data-sub]', box).forEach(a => a.onclick = e => { e.preventDefault(); CRM.sub = a.dataset.sub; CRM.limit = 50; engagement(box); });
+    $$('[data-sub]', box).forEach(a => a.onclick = e => { e.preventDefault(); CRM.sub = a.dataset.sub; CRM.limit = 25; engagement(box); });
     crmList($('#eng-body', box), d, 'engagement', lists[CRM.sub], { title: tabs.find(t => t.id === CRM.sub).label, desc: desc[CRM.sub] });
   };
   const leads = box => crmList(box, d, 'leads', d.leads.map(x => ({ key: x.key, name: x.name, email: x.email, phone: x.phone, company: x.company,
@@ -2357,34 +2357,44 @@ function broadcast(box, d) {
   ];
   if (!AUD.some(a => a[0] === CRM.aud)) CRM.aud = AUD[0][0];
   const fill = (tpl, r) => tpl.replace(/\{name\}/g, r.name || '').replace(/\{nickname\}/g, r.nick || (r.name || '').split(' ')[0]).replace(/\{first_name\}/g, (r.name || '').split(' ')[0]).replace(/\{company\}/g, r.company || '');
-  box.innerHTML = `${sectionHead('Broadcast', `Pilih audiens, tulis pesan, lalu kirim per orang lewat WhatsApp atau export CSV untuk blast di CRM ${KULA ? /*own<*/'(mis. Mekari Qontak)'/*>own*/ : ''}. Placeholder: {name}, {nickname}, {first_name}, {company}.`)}
+  box.innerHTML = `${sectionHead('Broadcast', 'Pilih audiens dan tulis pesan untuk kirim email atau ekspor daftar penerima.')}
     <div class="grid g-side"><div class="card"><div class="toolbar"><select class="select" id="bc-aud">${AUD.map(a => `<option value="${esc(a[0])}" ${a[0] === CRM.aud ? 'selected' : ''}>${esc(a[1])}</option>`).join('')}</select></div>
       <label class="fld"><span>Email subject</span><input class="input" id="bc-subj" value="${esc(CRM.subj || `Kabar dari ${ORG.name}`)}"></label>
       <label class="fld" style="margin-top:10px"><span>Message</span><textarea class="input" id="bc-tpl" rows="6">${esc(CRM.tpl)}</textarea></label>
       <div class="kpi-desc" style="margin-top:8px">Preview untuk penerima pertama:</div><div class="quote" id="bc-prev"></div></div>
-      <div class="card"><div class="card-title">Recipients</div><div class="kpi-desc" id="bc-count" style="margin:6px 0 12px"></div>
-        <div class="head-actions"><button class="btn" type="button" id="bc-copy">Copy all messages</button><button class="btn ghost" type="button" id="bc-csv">${icon('upload')} Export CSV</button>${d.can_followup ? (d.mail_ready ? '<button class="btn ghost" type="button" id="bc-mail">Send email</button>' : `<button class="btn ghost" type="button" disabled data-tip="Sambungkan Gmail communiverse.id dulu di Users › Integrations">Send email</button>`) : ''}</div>
-        <p class="kpi-desc" style="margin-top:12px">Kirim massal otomatis butuh WhatsApp Business API ${KULA ? /*own<*/'(mis. Mekari Qontak). Lihat docs/MEKARI_QONTAK_INTEGRATION.md.'/*>own*/ : ''}</p></div></div>
-    <div id="bc-list" style="margin-top:16px"></div>`;
+      <div class="card"><div class="card-title">Send &amp; Export</div><div class="kpi-desc" id="bc-count" style="margin:6px 0 14px"></div>
+        <div class="head-actions" style="flex-wrap:wrap">${d.can_followup ? (d.mail_ready ? '<button class="btn" type="button" id="bc-mail">Send Email</button>' : '<button class="btn" type="button" disabled data-tip="Email pengirim sedang disiapkan">Send Email</button>') : ''}<button class="btn ghost" type="button" id="bc-csv">${icon('upload')} Export CSV</button><button class="btn ghost" type="button" id="bc-copy">Copy messages</button></div>
+        <p class="kpi-desc" style="margin-top:12px">Email dikirim otomatis dari <b>info@communiverse.id</b>.</p></div></div>
+    <div class="toolbar" style="margin-top:18px"><input class="input search" id="bc-q" placeholder="Cari penerima…" value="${esc(CRM.bcQ || '')}"></div>
+    <div id="bc-list" style="margin-top:10px"></div>
+    <div style="text-align:center;margin-top:14px"><button class="btn ghost" type="button" id="bc-more" style="display:none">Show more</button></div>`;
   const draw = () => {
-    const rs = AUD.find(a => a[0] === CRM.aud)[2](), tpl = CRM.tpl;
-    const withPhone = rs.filter(r => r.phone);
-    $('#bc-count').textContent = `${rs.length} penerima · ${withPhone.length} punya nomor WhatsApp · ${rs.length - withPhone.length} tanpa nomor`;
+    const all = AUD.find(a => a[0] === CRM.aud)[2](), tpl = CRM.tpl;
+    const q = (CRM.bcQ || '').trim().toLowerCase();
+    const rs = q ? all.filter(r => `${r.name} ${r.nick || ''} ${r.email || ''} ${r.phone || ''}`.toLowerCase().includes(q)) : all;
+    const withEmail = all.filter(r => r.email);
+    const withPhone = all.filter(r => r.phone);
+    $('#bc-count').textContent = `${all.length} penerima · ${withEmail.length} punya email · ${withPhone.length} punya WhatsApp`;
     $('#bc-prev').textContent = rs[0] ? fill(tpl, rs[0]) : '—';
-    $('#bc-list').innerHTML = rs.length ? table([{ t: 'Name' }, { t: 'WhatsApp' }, { t: 'Email' }, { t: '' }], rs.slice(0, 300).map(r => [esc(r.nick ? `${r.name} (${r.nick})` : r.name), esc(r.phone || '—'), esc(r.email || '—'),
-      r.phone ? `<a class="btn sm" href="${waLink(r.phone, fill(tpl, r))}" target="_blank" rel="noopener">Send via WhatsApp</a>` : '<span class="muted">tanpa nomor</span>'])) + (rs.length > 300 ? `<p class="kpi-desc">Menampilkan 300 pertama; export CSV berisi semua ${rs.length}.</p>` : '') : empty('Audiens kosong', 'Pilih audiens lain.');
-    $('#bc-copy').onclick = () => { navigator.clipboard?.writeText(rs.map(r => `${r.name} (${r.phone || '-'}):\n${fill(tpl, r)}`).join('\n\n')).then(() => toast('All messages copied'), () => toast('Copy failed')); };
+    const shown = rs.slice(0, CRM.bcLimit || 25);
+    $('#bc-list').innerHTML = shown.length ? table([{ t: 'Name' }, { t: 'WhatsApp' }, { t: 'Email' }, { t: '' }], shown.map(r => [esc(r.nick ? `${r.name} (${r.nick})` : r.name), esc(r.phone || '—'), esc(r.email || '—'),
+      r.phone ? `<a class="btn sm ghost" href="${waLink(r.phone, fill(tpl, r))}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="muted">—</span>'])) : empty('Audiens kosong', 'Pilih audiens lain.');
+    const more = $('#bc-more');
+    if (more) { more.style.display = rs.length > shown.length ? '' : 'none'; more.textContent = `Show more (${shown.length} / ${rs.length})`; }
+    $('#bc-copy').onclick = () => { navigator.clipboard?.writeText(rs.map(r => `${r.name} (${r.phone || '-'}):\n${fill(tpl, r)}`).join('\n\n')).then(() => toast('Messages copied'), () => toast('Copy failed')); };
     if ($('#bc-mail')) $('#bc-mail').onclick = async () => {
-      const list = rs.filter(r => r.email), subj = CRM.subj || `Kabar dari ${ORG.name}`;
-      if (!list.length) { toast('No recipients with an email'); return; }
-      if (list.length > 100) { toast('Maksimal 100 email sekali kirim. Pilih audiens yang lebih kecil.'); return; }
-      if (!confirm(`Kirim email "${subj}" ke ${list.length} penerima dari Gmail Communiverse? Ini tidak bisa dibatalkan.`)) return;
+      const list = all.filter(r => r.email), subj = CRM.subj || `Kabar dari ${ORG.name}`;
+      if (!list.length) { toast('Tidak ada penerima dengan alamat email'); return; }
+      if (list.length > 100) { toast('Maksimal 100 email sekali kirim. Pilih segmen yang lebih kecil.'); return; }
+      if (!confirm(`Kirim email "${subj}" ke ${list.length} penerima dari info@communiverse.id?`)) return;
       try { const r = await api('/api/mail/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: list.map(x => ({ to: x.email, subject: subj, body: fill(tpl, x) })) }) });
-        toast(`${r.sent} emails sent${r.failed?.length ? ` · ${r.failed.length} failed` : ''}`); } catch (ex) { toast(ex.message); }
+        toast(`${r.sent} email terkirim${r.failed?.length ? ` · ${r.failed.length} gagal` : ''}`); } catch (ex) { toast(ex.message); }
     };
     $('#bc-csv').onclick = () => downloadCsv(`broadcast-${CRM.aud.replace(/\W+/g, '-')}.csv`, [['name', 'nickname', 'phone', 'email', 'message'], ...rs.map(r => [r.name, r.nick, r.phone, r.email, fill(tpl, r)])]);
   };
-  $('#bc-aud').onchange = e => { CRM.aud = e.target.value; draw(); };
+  $('#bc-aud').onchange = e => { CRM.aud = e.target.value; CRM.bcLimit = 25; draw(); };
+  $('#bc-q').oninput = e => { CRM.bcQ = e.target.value; CRM.bcLimit = 25; draw(); };
+  $('#bc-more').onclick = () => { CRM.bcLimit = (CRM.bcLimit || 25) + 25; draw(); };
   $('#bc-tpl').oninput = e => { CRM.tpl = e.target.value; draw(); };
   $('#bc-subj').oninput = e => { CRM.subj = e.target.value; };
   draw();
@@ -3358,6 +3368,11 @@ async function boot() {
   $('#menu-btn').setAttribute('aria-expanded', 'false');
   $('#menu-btn').onclick = () => $('#sidebar').classList.contains('open') ? closeSidebar() : openSidebar();
   const sclose = $('#sidebar-close'); if (sclose) { sclose.innerHTML = icon('x'); sclose.onclick = closeSidebar; }
+  const scol = $('#sidebar-collapse');
+  if (scol) {
+    if (store.get('cv-sb-mini') === '1') document.documentElement.classList.add('sb-mini');
+    scol.onclick = () => { const on = document.documentElement.classList.toggle('sb-mini'); store.set('cv-sb-mini', on ? '1' : '0'); scol.dataset.tip = on ? 'Expand sidebar' : 'Minimize sidebar'; };
+  }
   $('#theme-btn').onclick = () => { const next = T().dark ? 'light' : 'dark'; document.documentElement.dataset.theme = next; store.set('cv-theme', next); applyThemeIcon(); route(); };
   $('#mode-ctrl').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.mode === S.mode) return; S.mode = b.dataset.mode; store.set('cv-mode', S.mode); resetData(); applyMode(); route(); };
   await loadMeta();
