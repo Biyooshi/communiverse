@@ -443,7 +443,9 @@ function renderNav(active) {
   }
   if (admin()) html += `<div class="nav-group">Shortcuts</div><div class="shortcut-grid">${SHORTCUTS.map((x, i) => `<button class="sc-btn" data-shortcut="${i}" data-tip="${esc(x.label)}" aria-label="${esc(x.label)}">${icon(x.icon)}</button>`).join('')}</div>`;
   $('#nav').innerHTML = html;
-  $('#sidebar-foot').innerHTML = `<div class="user-box"><span class="avatar sm" style="background:var(--brand)">${esc(initials(S.user?.display_name || S.user?.username || ''))}</span><div class="user-meta" style="min-width:0;flex:1"><div class="mcard-name" style="font-size:13px">${esc(S.user?.display_name || '')}</div><div class="kpi-desc" title="${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')} · ${esc(S.user?.username || '')}">${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')}</div></div><button class="icon-btn" id="logout-btn" data-tip="Log out" aria-label="Log out">${icon('out')}</button></div>
+  const showHub = S.user?.role === 'admin' && !window.CV_ANON && location.hostname !== 'demo.communiverse.id';
+  const hubLink = showHub ? `<a class="nav-item hub-back" href="https://app.communiverse.id" data-tip="All Projects">${icon('back')}<span>All Projects</span></a>` : '';
+  $('#sidebar-foot').innerHTML = `${hubLink}<div class="user-box"><span class="avatar sm" style="background:var(--brand)">${esc(initials(S.user?.display_name || S.user?.username || ''))}</span><div class="user-meta" style="min-width:0;flex:1"><div class="mcard-name" style="font-size:13px">${esc(S.user?.display_name || '')}</div><div class="kpi-desc" title="${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')} · ${esc(S.user?.username || '')}">${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')}</div></div><button class="icon-btn" id="logout-btn" data-tip="Log out" aria-label="Log out">${icon('out')}</button></div>
     <div class="ver-line" style="margin-top:6px">v${esc(S.meta?.version || '')} · ${S.mode === 'client' ? 'Client view' : `${esc(ROLE_LABEL[S.user?.role] || '')}`}</div>`;
   $('#logout-btn').onclick = async () => { try { await api('/api/logout', { method: 'POST' }); } catch (e) {} location.hash = ''; location.reload(); };
 }
