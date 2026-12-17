@@ -236,6 +236,16 @@ function kpi({ label, value, unit = '', desc = '', ico = 'spark', delta = null, 
     <div class="kpi-desc" style="margin-top:6px">${desc}</div>${extra}</div>`;
 }
 function callout(html, kind = '', ic = 'info') { return `<div class="callout ${kind}">${icon(ic)}<div>${html}</div></div>`; }
+function noteCard(title, html, cls = '', ico = 'info') {
+  if (!html) return '';
+  const clean = String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(Interpretasi|Cara pakai|Catatan)\s*:\s*/i, '');
+  const pts = clean.split(/(?<=[.!?])\s+(?=[A-Z0-9])/).map(s => s.replace(/\s+—\s+/g, ': ').trim()).filter(Boolean);
+  const body = pts.length > 1
+    ? `<ul class="note-list">${pts.map(p => `<li>${esc(p)}</li>`).join('')}</ul>`
+    : `<p class="kpi-desc" style="color:var(--ink-2);font-size:13px;line-height:1.55">${esc(clean)}</p>`;
+  return `<div class="note-card ${cls}"><div class="note-card-head">${icon(ico)}<span>${esc(title)}</span></div>${body}</div>`;
+}
 function bar(value, max = 100, color = 'var(--brand)', thin = false) { return `<div class="bar ${thin ? 'thin' : ''}"><i style="width:${Math.max(0, Math.min(100, value / max * 100))}%;background:${color}"></i></div>`; }
 function avatarStack(list, max = 6) {
   if (!admin() || !list?.length) return '';
@@ -244,7 +254,7 @@ function avatarStack(list, max = 6) {
 function memberCard(m) {
   return `<a class="card click mcard" href="#/member/${m.id}">
     <div class="mcard-top">${avatar(m)}<div style="min-width:0"><div class="mcard-name">${esc(m.name)}</div><div class="mcard-role">${esc(m.role || '—')}${m.company ? ` · ${esc(m.company)}` : ''}</div></div></div>
-    <div class="chips">${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? '<span class="chip bad">Churn</span>' : ''}${m.contributor ? '<span class="chip good">Contributor</span>' : ''}</div>
+    <div class="chips">${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? '<span class="chip bad">Churn</span>' : ''}${m.contributor ? '<span class="chip good">Event Role</span>' : ''}</div>
     <div class="mcard-stats"><div class="mstat"><b>${m.score ?? '—'}</b><span>Score</span></div><div class="mstat"><b>${m.events ?? '—'}</b><span>Activity</span></div><div class="mstat"><b>${m.wa ?? '—'}</b><span>WA messages</span></div></div></a>`;
 }
 function memberRow(m, right = '') {
@@ -431,7 +441,7 @@ function renderNav(active) {
     const cnt = null;
     html += `<a class="nav-item ${on ? 'active' : ''}" href="#/${r.id}">${icon(r.icon)}<span>${r.label}</span>${cnt ? `<span class="count">${cnt}</span>` : ''}</a>`;
   }
-  if (admin()) html += `<div class="nav-group">Shortcuts</div><div class="shortcut-grid">${SHORTCUTS.map((x, i) => `<button class="sc-btn" data-shortcut="${i}" data-tip="${esc(x.label)}" aria-label="${esc(x.label)}">${icon(x.icon)}</button>`).join('')}<button class="sc-btn" data-palette="1" data-tip="Search members & shortcuts (Ctrl+K)" aria-label="Search">${icon('search')}</button></div>`;
+  if (admin()) html += `<div class="nav-group">Shortcuts</div><div class="shortcut-grid">${SHORTCUTS.map((x, i) => `<button class="sc-btn" data-shortcut="${i}" data-tip="${esc(x.label)}" aria-label="${esc(x.label)}">${icon(x.icon)}</button>`).join('')}</div>`;
   $('#nav').innerHTML = html;
   $('#sidebar-foot').innerHTML = `<div class="user-box"><span class="avatar sm" style="background:var(--brand)">${esc(initials(S.user?.display_name || S.user?.username || ''))}</span><div style="min-width:0;flex:1"><div class="mcard-name" style="font-size:13px">${esc(S.user?.display_name || '')}</div><div class="kpi-desc" title="${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')} · ${esc(S.user?.username || '')}">${esc(ROLE_LABEL[S.user?.role] || S.user?.role || '')}</div></div><button class="icon-btn" id="logout-btn" data-tip="Log out" aria-label="Log out">${icon('out')}</button></div>
     <div style="margin-top:10px">Versi ${esc(S.meta?.version || '')} · ${S.mode === 'client' ? 'Client view (read-only)' : `${esc(ROLE_LABEL[S.user?.role] || '')} view`}</div>`;
@@ -588,7 +598,7 @@ async function pageOverview(view) {
   const IX = overviewInfo(r, o, K, ma, regNow, churnNow, tiersTotal, engagedPlus, ms, evs);
 
   view.innerHTML = `
-  ${pageHead(`Report · ${esc(r.label)}`, `${ORG.short} Community Overview`, admin() ? `Kondisi komunitas ${ORG.name} periode ${esc(r.label)}: seberapa sehat, seberapa aktif, dan siapa saja yang perlu diperhatikan. Data dihitung hingga akhir bulan.` : `Kondisi komunitas ${ORG.name} periode ${esc(r.label)} yang dikelola Communiverse: kesehatan komunitas, pertumbuhan member, keterlibatan per segmen, dan performa event.`)}
+  ${pageHead(`Report · ${esc(r.label)}`, `${ORG.short} Community Overview`, `Ringkasan performa komunitas ${ORG.name} periode ${esc(r.label)}.`)}
 
   ${next.length ? `<div style="margin-bottom:16px">${callout(`<strong>Event berikutnya:</strong> ${next.map(e => `<a class="link" href="#/sheet/${esc(e.gid)}">${esc(e.name)}</a> · ${tgl(e.date)} · ${e.rows} pendaftar`).join(' &nbsp;|&nbsp; ')}`)}</div>` : ''}
   ${r.recalculated ? `<div style="margin-bottom:16px">${callout(r.recalculated, 'warn')}</div>` : ''}
@@ -608,7 +618,7 @@ async function pageOverview(view) {
   </div>
 
   <section class="section">
-    ${sectionHead(`Activity in ${BULAN_FULL[+period.slice(5) - 1]}`, 'Apa yang terjadi selama bulan ini saja.')}
+    ${sectionHead(`Activity in ${BULAN_FULL[+period.slice(5) - 1]}`, 'Aktivitas komunitas selama bulan ini.')}
     <div class="grid g4">
       ${kpi({ label: 'New members', info: info('New members', IX.month['Member baru']), value: ma['Member baru']?.value ?? '—', pop: pop('Eligible registrations this month', fmt(regNow.length), `Laporan mencatat ${ma['Member baru']?.value} member baru onboard; database mencatat ${regNow.length} registrasi eligible bulan ini.`, regNow), ico: 'users', color: 'var(--good)', desc: esc((ma['Member baru']?.detail || []).join(' · ')), extra: admin() && regNow.length ? `<div class="kpi-desc" style="margin-top:10px">${regNow.length} registrasi eligible bulan ini di database:</div>${avatarStack(regNow)}` : '' })}
       ${kpi({ label: 'Churn', info: info('Churn', IX.month['Churn']), value: ma['Churn']?.value ?? '—', pop: pop('Churn this month', fmt(churnNow.length), 'Member yang keluar dari komunitas bulan ini.', churnNow, ma['Churn']?.value), ico: 'out', color: 'var(--bad)', desc: esc((ma['Churn']?.detail || []).join(' · ')), extra: avatarStack(churnNow) })}
@@ -620,7 +630,7 @@ async function pageOverview(view) {
   <div id="ov-pace-box"></div>
 
   <section class="section">
-    ${sectionHead('Four Health Dimensions', 'Community Health Score adalah gabungan berbobot dari empat dimensi berikut. Semakin tinggi persentasenya, semakin sehat komunitas.', `<a class="link" href="#/method">See formula ${icon('right')}</a>`)}
+    ${sectionHead('Four Health Dimensions', 'Empat dimensi pembentuk Community Health Score.', `<a class="link" href="#/method">See formula ${icon('right')}</a>`)}
     <div class="grid g4">${r.dimensions.map(d => `<div class="card dim-card">
       <div class="dim-top"><span class="dim-key">${d.key} · ${esc(DIM_TEXT[d.key]?.[0] || d.name)}</span>${info(`${d.key} · ${DIM_TEXT[d.key]?.[0] || d.name}`, IX.dim[d.key])}</div>
       <div class="dim-mid"><div class="dim-val num has-pop" style="color:${d.color}" ${dimPop(d, K)}>${d.value}%</div><span class="weight-chip">Bobot ${Math.round(d.weight * 100)}%</span></div>${bar(d.value, 100, d.color)}
@@ -628,7 +638,7 @@ async function pageOverview(view) {
   </section>
 
   <section class="section">
-    ${sectionHead('Member Tier Distribution', `Tier menunjukkan tingkat komitmen member berdasarkan poin aktivitas. Tugas Communiverse adalah menggerakkan member dari Passive menuju Champion. Saat ini ${engagedPlus} member (${pct(engagedPlus, tiersTotal)}) sudah di tier Engaged ke atas.`, admin() ? `<a class="link" href="#/tiers">Detail tier ${icon('right')}</a>` : '')}
+    ${sectionHead('Member Tier Distribution', `Distribusi tier berdasarkan poin aktivitas. Saat ini ${engagedPlus} member (${pct(engagedPlus, tiersTotal)}) berada di tier Engaged ke atas.`, admin() ? `<a class="link" href="#/tiers">Detail tier ${icon('right')}</a>` : '')}
     <div class="grid g-side">
       <div class="card"><div class="card-head"><div><div class="card-title">Members per tier and segment</div><div class="card-sub">Total ${fmt(tiersTotal)} member aktif</div></div>${info('Tier distribution', IX.tiers)}</div><div id="c-tiers" class="chart"></div>
         <div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
@@ -649,7 +659,7 @@ async function pageOverview(view) {
   </section>` : ''}
 
   <section class="section">
-    ${sectionHead('Member Growth', admin() ? 'Jumlah pendaftar yang lolos seleksi (eligible) per bulan, berdasarkan tanggal registrasi di database.' : 'Jumlah member yang onboard per bulan, sesuai laporan bulanan.')}
+    ${sectionHead('Member Growth', 'Pertumbuhan member baru yang lolos seleksi per bulan.')}
     <div class="card"><div class="card-head"><div><div class="card-title">${admin() ? 'Eligible registrations per month' : 'Members onboarded per month'}</div><div class="card-sub">Split by segment</div></div>${info('Member growth', IX.growth)}</div><div id="c-growth" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${s}</span>`).join('')}</div></div>
     ${o.targets ? `<h3 style="margin:24px 0 12px">Targets</h3><div class="grid g4">${o.targets.items.map(x => { const p = x.actual / x.target * 100; return `<div class="card"><div class="kpi-label card-i">${icon('target')}${esc(x.name)}${info(x.name, IX.target(x))}</div><div class="kpi-value num has-pop" ${targetPop(x, ms, evs)}>${fmt(x.actual)}<small>/ ${fmt(x.target)}</small></div>${bar(p, 100, p >= 100 ? 'var(--good)' : 'var(--brand)')}<div class="meter-row"><span>${p >= 100 ? 'Target tercapai' : 'Menuju target'}</span><span>${Math.round(p)}%</span></div></div>`; }).join('')}</div><p class="kpi-desc" style="margin-top:8px">Sumber: isian target di halaman Monthly Report.</p>` : ''}
   </section>
@@ -665,7 +675,7 @@ async function pageOverview(view) {
   </section>
 
   ${admin() ? `  <section class="section">
-    ${sectionHead(`Who Left the Community ${info('Churn', IX.churn)}`, `${o.churned.length} member tercatat churn sejak awal. Klik nama untuk melihat riwayat, tier terakhir, dan apakah sudah ditindaklanjuti.`)}
+    ${sectionHead(`Who Left the Community ${info('Churn', IX.churn)}`, `${o.churned.length} member tercatat churn. Klik nama untuk melihat riwayat lengkapnya.`)}
     <div class="card" style="padding:8px"><div class="grid g3" style="gap:0">${[...o.churned].sort((a, b) => b.date.localeCompare(a.date)).map(x => { const m = S.byId?.[x.id] || { id: x.id, name: x.name, segment: x.segment }; return x.id ? memberRow(m, `<div style="text-align:right"><span class="chip bad">${tgl(x.date)}</span><div class="kpi-desc" style="margin-top:3px">${esc(x.segment || '')}</div></div>`) : ''; }).join('')}</div></div>
   </section>` : ''}
 
@@ -875,7 +885,7 @@ async function pageMembers(view) {
   const tiered = ms.filter(m => m.tier);
   const contrib = ms.filter(m => m.contributor);
   view.innerHTML = `
-  ${pageHead('Member database', `${ORG.short} Members`, 'Seluruh pendaftar yang lolos seleksi (Eligibility = TRUE). Arahkan kursor ke grafik untuk melihat siapa saja di setiap angka, lalu klik nama untuk membuka profilnya.')}
+  ${pageHead('Member database', `${ORG.short} Members`, `Daftar member aktif &amp; eligible ${ORG.short}. Klik grafik atau nama member untuk membuka profil lengkap.`)}
   <div class="grid g4">
     ${kpi({ label: 'Eligible members', value: fmt(ms.length), pop: pop('Eligible members', fmt(ms.length), 'Semua pendaftar yang lolos seleksi.', ms), ico: 'users', desc: `${fmt(active.length)} belum tercatat churn`, extra: `<a class="link small" data-group="${group('All eligible members', '', ms)}" style="margin-top:10px">View all ${icon('right')}</a>` })}
     ${kpi({ label: 'Tier known', value: fmt(tiered.length), pop: pop('Tier known', fmt(tiered.length), 'Member yang sudah punya skor dan tier.', tiered), ico: 'layers', desc: tiered.length < ms.length ? `${fmt(ms.length - tiered.length)} belum punya skor` : 'Semua member sudah punya skor dan tier', extra: `<a class="link small" data-group="${group('Member dengan tier diketahui', '', tiered)}" style="margin-top:10px">View list ${icon('right')}</a>` })}
@@ -884,12 +894,12 @@ async function pageMembers(view) {
   </div>
 
   <section class="section">
-    ${sectionHead('Member Composition', `Siapa saja member ${ORG.short} dilihat dari berbagai sisi. Setiap batang berisi daftar orang yang bisa dibuka.`)}
+    ${sectionHead('Member Composition', `Sebaran profil member ${ORG.short} berdasarkan segmen, peran, dan domisili. Klik grafik untuk melihat daftar membernya.`)}
     <div class="grid g2">${DIMS.map((d, i) => `<div class="card"><div class="card-head"><div><div class="card-title">${d.title}</div><div class="card-sub">${d.sub}</div></div></div><div id="dim-${i}" class="chart"></div></div>`).join('')}</div>
   </section>
 
   <section class="section" id="list-sec">
-    ${sectionHead('Member List', 'Cari dan saring member, lalu buka profilnya untuk melihat riwayat lengkap.')}
+    ${sectionHead('Member List', 'Cari dan filter member, lalu klik untuk membuka profil lengkap.')}
     <div class="toolbar">
       <input class="input search" id="mf-q" placeholder="Search name, email, WA number, company…" value="${esc(MF.q)}">
       <select class="select" id="mf-seg">${['', ...SEGMENTS].map(x => `<option value="${x}" ${MF.seg === x ? 'selected' : ''}>${x || 'All segments'}</option>`).join('')}</select>
@@ -1015,7 +1025,7 @@ async function pageShortlist(view) {
   const sizeBoxes = key => SL_SIZES.map(s => `<label class="chip" style="cursor:pointer"><input type="checkbox" data-size="${key}" value="${s[0]}" ${SL[key].includes(s[0]) ? 'checked' : ''}> ${s[0]}</label>`).join(' ');
   const num = (key, label, min = 1) => `<label class="fld"><span>${label}</span><input class="input" type="number" min="${min}" data-opt="${key}" value="${SL[key]}"></label>`;
   view.innerHTML = `
-  ${pageHead('Pick people by criteria', 'Shortlist', 'Susun daftar kandidat, misalnya untuk FGD atau undangan. Atur kriterianya, ganti orang yang tidak cocok, lalu unduh. Satu orang tidak muncul dua kali.')}
+  ${pageHead('Pick people by criteria', 'Shortlist', 'Susun daftar kandidat berdasarkan kriteria tertentu (mis. FGD atau undangan), lalu ekspor ke CSV.')}
   <div class="card"><div class="card-title">Rules</div>
     <div class="grid g4" style="margin-top:12px">
       <label class="fld"><span>As of date</span><input class="input" type="date" data-opt="asOf" value="${SL.asOf || natural}"></label>
@@ -1130,7 +1140,7 @@ async function pageMember(view, id) {
         <dl class="kv" style="grid-template-columns:1fr auto;margin-top:8px"><dt>${d.points.events} event × 20</dt><dd class="num">${d.points.event_points} poin</dd><dt>${d.points.wa} pesan WA × 1</dt><dd class="num">${d.points.wa_points} poin</dd>${d.points.contrib ? `<dt>${d.points.contrib} peran kontributor × ${d.points.contrib_each}</dt><dd class="num">${d.points.contrib_points} poin</dd>` : ''}<dt style="color:var(--ink);font-weight:800">Total</dt><dd class="num" style="font-weight:800">${d.points.total} poin</dd></dl>
         ${d.points_live && d.points_live.total !== d.points.total ? `<div style="margin-top:12px">${callout(`<strong>Poin terkini: ${fmt(d.points_live.total)} (${esc(d.points_live.tier)}).</strong> Sudah termasuk aktivitas yang dicatat setelah ${tgl(d.points.cutoff)}${d.points_live.contrib ? `, termasuk ${d.points_live.contrib} peran kontributor (+${d.points_live.contrib_points} poin)` : ''}.`, 'good', 'check')}</div>` : ''}
         ${d.snapshots.length ? `<div class="kpi-desc" style="margin-top:10px">Di laporan: ${d.snapshots.map(x => `${esc(x.label)} ${fmt(x.score)} (${esc(x.tier)})`).join(' · ')}</div>` : ''}</div>
-      <div class="card" style="grid-column:span 2"><div class="card-head"><div><div class="card-title">Points per month</div><div class="card-sub">Poin kumulatif (garis) dan aktivitas tiap bulan (batang). Garis putus-putus = batas tier.</div></div></div>
+      <div class="card" style="grid-column:span 2"><div class="card-head"><div><div class="card-title">Points per month</div><div class="card-sub">Poin kumulatif (garis) dan aktivitas bulanan (bar). Garis putus-putus menandakan batas tier.</div></div></div>
         ${d.history.length ? `<div id="c-hist" style="height:230px"></div>` : '<div class="kpi-desc">Belum ada aktivitas tercatat.</div>'}</div>
     </div>
     <div class="grid g2" style="margin-top:16px">
@@ -1241,7 +1251,7 @@ async function pageTiers(view) {
   const ER_PEOPLE = { 'WhatsApp ER': K.wa, 'Event ER': K.ev1, 'Overall ER (union)': K.union };
   const ER_TEXT = { 'WhatsApp ER': 'Member aktif yang pernah mengirim pesan di grup WhatsApp.', 'Event ER': 'Member aktif yang pernah hadir minimal satu event.', 'Overall ER (union)': 'Member aktif yang pernah aktif di salah satunya — WhatsApp atau event.' };
   view.innerHTML = `
-  ${pageHead(`Report · ${esc(r.label)}`, 'Tiers &amp; Engagement', `Seberapa terlibat member ${ORG.short}, dan siapa yang paling dekat untuk naik ke tier berikutnya. Gunakan halaman ini untuk menentukan siapa yang perlu dihubungi lebih dulu, bukan broadcast ke semua orang.`)}
+  ${pageHead(`Report · ${esc(r.label)}`, 'Tiers &amp; Engagement', `Tingkat keterlibatan member ${ORG.short} dan daftar kandidat yang paling dekat naik tier.`)}
   <section class="section" style="margin-top:0">
     ${sectionHead('Engagement Rate', `Persentase member aktif yang pernah terlibat, dihitung kumulatif sejak ${sinceLabel()}.`)}
     <div class="grid g3">${r.er_breakdown.map(x => kpi({ label: x.label, value: esc(x.value), pop: pop(x.label, esc(x.value), esc(x.detail[0]), ER_PEOPLE[x.label] || [], +(x.detail[0].match(/\d[\d,]*/)?.[0] || '0').replace?.(',', '') || undefined), ico: x.label.startsWith('WhatsApp') ? 'chat' : x.label.startsWith('Event') ? 'calendar' : 'heart', desc: `${esc(ER_TEXT[x.label] || '')}<br>${esc(x.detail.join(' · '))}` })).join('')}</div>
@@ -1267,8 +1277,8 @@ async function pageTiers(view) {
     ${sectionHead('Champions &amp; Contributors', 'Member dengan kontribusi tertinggi bulan ini.')}
     <div class="grid g4">${r.top_members.filter(t => t.id).map(t => memberCard({ ...(S.byId[t.id] || {}), id: t.id, name: t.name, segment: t.segment, tier: t.tier, score: t.score, events: t.events, wa: t.wa })).join('')}</div>
   </section>
-  <section class="section">${sectionHead('Analyst Notes', 'Interpretasi dari laporan bulanan.')}
-    ${callout(r.tier_note_html)}<div style="height:10px"></div>${callout(r.candidate_note_html, 'warn')}</section>`;
+  <section class="section">${sectionHead('Key Takeaways', 'Ringkasan insight dan rekomendasi tindak lanjut.')}
+    <div class="grid g2">${noteCard('Ringkasan Tier', r.tier_note_html)}${noteCard('Rekomendasi Aksi', r.candidate_note_html, 'warn', 'spark')}</div></section>`;
   tierChart($('#c-tiers'), r, ms);
 }
 function nearCard(x, target, lo) {
@@ -1293,7 +1303,7 @@ async function pageSegments(view) {
   setCrumbs([['Segments', '#/segments']]);
   const metrics = [['event_pct', 'Attended an activity'], ['wa_pct', 'Sent a message'], ['engaged_pct', 'Engaged or higher'], ['silent_pct', 'Silent (never active)']];
   view.innerHTML = `
-  ${pageHead(`Report · ${esc(r.label)}`, 'Segment Comparison', KULA ? /*own<*/'Marketing, HR, dan Business Owner dikelola oleh Community Officer yang berbeda. Halaman ini membandingkan keterlibatan ketiganya agar strategi tiap segmen bisa disesuaikan.'/*>own*/ : `Perbandingan keterlibatan antar segmen: ${SEGMENTS.join(', ')}.`)}
+  ${pageHead(`Report · ${esc(r.label)}`, 'Segment Comparison', `Perbandingan tingkat keterlibatan antar segmen (${SEGMENTS.join(', ')}).`)}
   <div class="grid g3">${r.segments.map(s => segmentCard(s, ms)).join('')}</div>
   <section class="section">
     ${sectionHead('Engagement by Segment', 'Persentase dari member aktif di masing-masing segmen (kumulatif).')}
@@ -1303,7 +1313,7 @@ async function pageSegments(view) {
     <div class="grid g2"><div class="card"><div class="card-head"><div><div class="card-title">${ORG.product} product users</div><div class="card-sub">Jumlah member dan penambahan bulan ini</div></div></div><div id="c-mekari" class="chart short"></div></div>
     <div class="card"><div class="card-head"><div><div class="card-title">Enterprise / C-level</div><div class="card-sub">Member dari perusahaan enterprise atau jabatan C-level</div></div></div><div id="c-ent" class="chart short"></div></div></div></section>` : ''}
   ${segmentIndicators(ms, r)}
-  <section class="section">${sectionHead('Notes', '')}${callout(esc(r.segment_note))}</section>`;
+  <section class="section">${sectionHead('Notes', '')}${noteCard('Ringkasan Segmen', r.segment_note)}</section>`;
   bindSegmentIndicators(ms, r);
   const t = T();
   const peopleFor = (metric, seg) => { const K = known(ms, seg); return { event_pct: K.ev1, wa_pct: K.wa, engaged_pct: K.engaged, silent_pct: [] }[metric]; };
@@ -1346,7 +1356,7 @@ async function pageSegments(view) {
 const hasSheets = () => !!S.meta?.live && !window.DemoEvents;
 const sheetEvents = () => api('/api/sheet-events', { method: 'GET' });
 const jam = iso => (iso || '').slice(11, 19) || '—';
-const stampHtml = checked => `Spreadsheet terakhir dibaca pukul <b id="sheet-stamp">${jam(checked)}</b>`;
+const stampHtml = checked => `Sinkronisasi terakhir pukul <b id="sheet-stamp">${jam(checked)}</b>`;
 
 // Membership from the two member sheets: Eligible / Non Eligible, then the Master CRM status
 const memberStatus = () => api('/api/member-status', { method: 'GET' });
@@ -1362,7 +1372,7 @@ async function pageMemberStatus(view) {
   const none = ms.filter(m => !MS.by_member[m.id]);
   const what = { Pending: 'Eligible, proses onboarding belum mulai atau belum selesai.', 'General Member': 'Anggota umum komunitas.', 'Fully Onboarded': 'Onboarding selesai.', Churned: 'Sudah keluar dari komunitas.' };
   view.innerHTML = `
-  ${pageHead('Membership', 'Member Status', `Langsung dari spreadsheet member: kolom Eligibility, lalu kolom Status di tab Master CRM. ${stampHtml(MS.checked)}.`)}
+  ${pageHead('Membership', 'Member Status', `Status keanggotaan dan onboarding member ${ORG.short}. ${stampHtml(MS.checked)}.`)}
   <div class="grid g2">
     ${kpi({ label: 'Eligible', value: fmt(MS.eligible), ico: 'check', color: 'var(--good)', desc: `Punya status di bawah ini${none.length ? ` · ${none.length} belum ada di Master CRM` : ''}` })}
     ${kpi({ label: 'Non Eligible', value: fmt(other), ico: 'out', color: 'var(--bad)', desc: Object.entries(MS.non_eligible).map(([k, v]) => `${v} ${k.toLowerCase()}`).join(' · ') })}
@@ -1414,7 +1424,7 @@ async function pageEventTypes(view) {
     <section class="section">${sectionHead('All Events', 'Terbaru di atas.', `<select class="select" id="tf-kind">${[['all', 'Semua kategori'], ['public', 'Public'], ['private', 'Private'], ['none', 'Belum dikategorikan']].map(([v, l]) => `<option value="${v}" ${TF.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
       ${shown.length ? table([{ t: 'Event' }, { t: 'Date' }, { t: 'Registrants', r: true }, { t: 'Attended', r: true }, { t: 'Member', r: true }, { t: 'Category' }],
         shown.map(e => [`<b>${esc(e.name)}</b><div class="kpi-desc">${esc(e.source)}</div>`, e.date ? tgl(e.date) : '—', fmt(e.registrants), e.attended === null ? '—' : fmt(e.attended), e.rows ? `${Math.round(e.member_rows / e.rows * 100)}%` : '—', kindSelect(e, d.can_write)]))
-        : empty('Tidak ada event di kategori ini', 'Ubah saringan di atas.')}</section>`;
+        : empty('Tidak ada event di kategori ini', 'Ubah filter kategori di atas.')}</section>`;
     $('#tf-kind').onchange = ev => { TF.kind = ev.target.value; draw(list); };
     bindKinds(async () => { const y = scrollY; draw((await eventTypes()).events); scrollTo(0, y); });
   };
@@ -1654,7 +1664,7 @@ function sheetCard(e) {
 
 function sheetSection(SE) {
   const coming = SE.events.filter(e => e.upcoming), held = SE.events.filter(e => !e.upcoming);
-  return `<section class="section" style="margin-top:0">${sectionHead('Upcoming Events', `Langsung dari spreadsheet Master Event, dibaca setiap ${SE.every} detik. ${stampHtml(SE.checked)}.`, can('import') ? `<button class="btn ghost" type="button" id="sheet-now">${icon('upload')} Sync now</button>` : '')}
+  return `<section class="section" style="margin-top:0">${sectionHead('Upcoming Events', `Daftar event mendatang dari Master Event. ${stampHtml(SE.checked)}.`, can('import') ? `<button class="btn ghost" type="button" id="sheet-now">${icon('upload')} Sync now</button>` : '')}
     ${(SE.errors || []).map(x => callout(`<strong>Perubahan sheet belum diterapkan.</strong> ${esc(x)}`, 'warn', 'alert')).join('')}
     ${coming.length ? `<div class="grid g3">${coming.map(sheetCard).join('')}</div>` : empty('No upcoming event in the sheet', 'Event baru muncul di sini kalau nama tabnya memuat tanggal, mis. "Webinar X 15 Jan".')}</section>
     ${held.length ? `<section class="section">${sectionHead('Held Since the Last Report', 'Event setelah laporan Oktober. Kehadiran dihitung ke poin kalau tab-nya sudah menandai kolom Attend.')}<div class="grid g3">${held.map(sheetCard).join('')}</div></section>` : ''}`;
@@ -1729,14 +1739,14 @@ async function pageEvents(view) {
     ${kpi({ label: 'Total attended', value: fmt(att), ico: 'check', color: 'var(--good)', desc: `${fmt(reg - att)} pendaftaran tidak hadir` })}
     ${kpi({ label: 'Attendance rate', value: pct(att, reg), ico: 'target', color: 'var(--warn)', desc: 'Hadir dibagi pendaftar, seluruh event' })}
   </div>
-  <section class="section">${sectionHead('Registrants vs Attendance', 'Setiap pasang batang adalah satu event, diurutkan berdasarkan tanggal.')}
+  <section class="section">${sectionHead('Registrants vs Attendance', 'Perbandingan jumlah pendaftar dan peserta hadir per event.')}
     <div class="card"><div id="c-ev" class="chart tall"></div><div class="legend"><span><i style="background:${T().tier[3]}"></i>Registrants</span><span><i style="background:${T().brand}"></i>Attended</span></div></div></section>
   <section class="section">${sectionHead('Attendance Rate per Activity', 'Persentase pendaftar yang benar-benar hadir.')}
     <div class="card"><div id="c-sr" class="chart short"></div></div></section>
   ${fb.length ? `<section class="section">${sectionHead('Participant Feedback', 'Rata-rata penilaian peserta (skala 1–5) untuk event bulan ini.')}<div class="card"><div id="c-fb" class="chart"></div><div class="legend">${fb.map((e, i) => `<span><i style="background:${['var(--seg-mkt)', 'var(--seg-hr)', 'var(--seg-bo)'][i % 3]}"></i>${esc(e.name)} (${e.feedback.n} responden)</span>`).join('')}</div></div><p class="kpi-desc" style="margin-top:8px">${esc(ev.feedback_note)}</p></section>` : ''}
   ${!SE && admin() && ev.later?.length ? `<section class="section">${sectionHead('Activities After the Report Period', 'Pendaftaran yang sudah masuk di sheet Master Event untuk event November–Desember. Belum masuk hitungan poin periode ini.')}<div class="grid g3">${ev.later.map(x => { const ms = x.registrants.filter(r => r.id).map(r => S.byId[r.id]).filter(Boolean); return `<div class="card"><div class="card-head"><div><div class="card-title">${esc(x.name)}</div><div class="card-sub">${tgl(x.date)}</div></div><span class="kpi-ico">${icon('calendar')}</span></div><div style="font-size:22px;font-weight:800" class="num has-pop" ${pop(x.name, `${x.rows} pendaftar`, 'Member yang sudah mendaftar.', ms)}>${x.rows} <small class="muted" style="font-size:13px">pendaftar</small></div><div class="kpi-desc">${ms.length} di antaranya member ${ORG.short}</div></div>`; }).join('')}</div></section>` : ''}
   <section class="section">${sectionHead('All Activities', 'Diurutkan dari yang terbaru.')}<div class="grid g3">${[...E].reverse().map(eventCard).join('')}</div></section>
-  <section class="section">${sectionHead('Notes', '')}${callout(esc(ev.event_note))}<div style="height:10px"></div>${callout(ev.interest_note_html, 'warn')}</section>`;
+  <section class="section">${sectionHead('Notes', '')}<div class="grid g2">${noteCard('Catatan Kehadiran', ev.event_note)}${noteCard('Minat Peserta', ev.interest_note_html, 'warn', 'spark')}</div></section>`;
   bindAdd(); bindSheetNow();
   const t = T();
   const labels = E.map(e => tgl(e.date));
@@ -2394,7 +2404,7 @@ async function pageLiving(box) {
   const d = await api('/api/livedocs');
   const L = d.last;
   const list = (rows, f) => rows.length ? `<div class="tbl-wrap" style="max-height:320px;overflow:auto"><table class="tbl"><tbody>${rows.map(r => `<tr><td>${f(r)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="kpi-desc">Tidak ada.</div>';
-  box.innerHTML = `${sectionHead('Living Documents', `Google Sheets yang terus diperbarui tim ${ORG.short} (registrasi member & Master Event). ${d.every ? `Aplikasi membaca kedua sheet ini otomatis setiap ${Math.round(d.every / 60)} menit dan menerapkan perubahannya. ` : ''}Tombol Sync dipakai untuk melihat hasil crosscheck.`,
+  box.innerHTML = `${sectionHead('Living Documents', `Sinkronisasi otomatis Google Sheets (Database Member &amp; Master Event)${d.every ? ` setiap ${Math.round(d.every / 60)} menit` : ''}.`,
     d.can_sync ? `<div class="head-actions"><button class="btn" type="button" id="ld-sync">${icon('upload')} Sync now</button></div>` : '')}
     <div class="grid g2" style="margin-bottom:16px">
       <div class="card"><span class="kpi-ico">${icon('users')}</span><h3 style="margin-top:12px">Member registration</h3><p class="kpi-desc">Respons Google Form pendaftaran ${ORG.short}.</p>${d.sources.members ? `<a class="link" href="${esc(d.sources.members)}" target="_blank" rel="noopener">Open source</a>` : ''}</div>
@@ -2408,7 +2418,7 @@ async function pageLiving(box) {
       ${kpi({ label: 'Rows in sheet', value: fmt(L.members.remote_rows), ico: 'file', desc: L.members.last_import ? `Import terakhir: ${fmt(L.members.last_import.row_count)} baris (${tgl(L.members.last_import.imported_at)})` : '' })}
       ${kpi({ label: 'Eligible in sheet', value: fmt(L.members.remote_eligible), ico: 'users', desc: `Database aktif: ${fmt(L.members.db_active)} (yang punya email)` })}
       ${kpi({ label: 'New eligible', value: fmt(L.members.new_eligible.length), ico: 'plus', color: 'var(--good)', desc: 'Eligible di sheet, belum aktif di database' })}
-      ${kpi({ label: 'Activity tabs', value: fmt(L.activities.remote_tabs), ico: 'calendar', color: L.activities.unmapped.length ? 'var(--warn)' : null, desc: `${L.activities.mapped} sudah dipetakan · ${L.activities.unmapped.length} belum` })}
+      ${kpi({ label: 'Activity tabs', value: fmt(L.activities.remote_tabs), ico: 'calendar', color: L.activities.unmapped.length ? 'var(--warn)' : null, desc: `${L.activities.mapped} terhubung · ${L.activities.unmapped.length} belum` })}
     </div>
     <div class="grid g2">
       <div class="card"><div class="card-head"><div><div class="card-title">New eligible members (${L.members.new_eligible.length})</div><div class="card-sub">Masuk database setelah Apply</div></div>${d.can_sync && L.members.new_eligible.length + L.members.no_longer_eligible.length ? `<button class="btn" type="button" id="ld-apply">Apply to database</button>` : ''}</div>
@@ -2492,7 +2502,7 @@ async function pageData(view) {
   const mcount = k => q.links.filter(x => x.method === k).length;
   const METHOD_CHIP = { exact: 'good', token: '', firstname: 'warn', company: '', nickname: '', ambiguous: 'warn', none: 'bad' };
   view.innerHTML = `
-  ${pageHead('Operations', 'Data Quality &amp; Audit', 'Dari mana data aplikasi ini berasal, seberapa bersih datanya, dan bagaimana nama di laporan dicocokkan ke database member. Semua data disimpan dan diproses lokal.')}
+  ${pageHead('Operations', 'Data Quality &amp; Audit', 'Sumber data aktif, pemeriksaan kualitas data, dan riwayat audit aplikasi.')}
   ${KULA ? /*own<*/`  <div class="grid g3">
     <div class="card"><span class="kpi-ico">${icon('file')}</span><h3 style="margin-top:12px">Registration &amp; Master CRM</h3><p class="kpi-desc">Google Sheet pendaftaran &amp; Master CRM ${ORG.short} (sinkron otomatis). ${c.eligible} member lolos seleksi (Eligibility = TRUE) dan menjadi dasar profil serta status aktif/churn.</p></div>
     <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 style="margin-top:12px">Master Event &amp; Feedback</h3><p class="kpi-desc">Google Sheet Master Event (satu tab per event) dan Master Feedback — sinkron otomatis ke aplikasi sebagai sumber kehadiran &amp; evaluasi event.</p></div>
@@ -2629,7 +2639,7 @@ function overviewInfo(r, o, K, ma, regNow, churnNow, tiersTotal, engagedPlus, ms
       'Member hadir event': `Member berbeda yang hadir di event bulan ini: ${b(ma['Member hadir event']?.value)}. ${esc((ma['Member hadir event']?.detail || []).join(' · '))}.<br><br>${curEv.length} event bulan ini, ${reg} pendaftar, ${att} hadir (${pct(att, reg, 0)}).`,
     },
     dim: Object.fromEntries(terms.map(d => [d.key, `${esc(DIM_TEXT[d.key][1])}<br><br>Nilai ${b(`${d.value}%`)} × bobot ${d.weight} = ${b(`${d.t.toFixed(2)} poin`)} dari total skor ${c.value}. ${esc(d.detail.join(' '))}.<br><br>Setiap kenaikan 1 poin persen di dimensi ini menambah skor ${d.weight.toFixed(2)} poin.`])),
-    tiers: `Tier dihitung dari poin: 1 poin per pesan WA, 20 poin per event yang dihadiri, 20 poin per peran kontributor. Dari ${b(tiersTotal)} member aktif, ${b(`${engagedPlus} (${pct(engagedPlus, tiersTotal)})`)} sudah Engaged ke atas, sementara ${b(`${tierNow(passive)} (${pct(tierNow(passive), tiersTotal)})`)} masih Passive.<br><br>Arahkan kursor ke batang untuk melihat siapa orangnya.`,
+    tiers: `Tier dihitung dari poin: 1 poin per pesan WA, 20 poin per event yang dihadiri, 20 poin per peran kontributor. Dari ${b(tiersTotal)} member aktif, ${b(`${engagedPlus} (${pct(engagedPlus, tiersTotal)})`)} sudah Engaged ke atas, sementara ${b(`${tierNow(passive)} (${pct(tierNow(passive), tiersTotal)})`)} masih Passive.<br><br>Klik grafik untuk melihat daftar membernya.`,
     shift: `Perubahan jumlah member per tier dibanding ${esc(r.prev_label)}. ${biggest ? `Kenaikan terbesar di tier ${b(biggest.name)} (${biggest.d >= 0 ? '+' : ''}${biggest.d}, dari ${biggest.prev} ke ${biggest.now}).` : ''} Passive ${shifts.find(x => x.name === 'Passive').d >= 0 ? 'bertambah' : 'berkurang'} ${b(Math.abs(shifts.find(x => x.name === 'Passive').d))} — sebagian besar dari member baru yang belum aktif.`,
     growth: admin()
       ? `Pendaftar yang lolos seleksi per bulan, dari database registrasi. Bulan tertinggi: ${b(monthLabel(peak[0]))} dengan ${b(peak[1])} registrasi. Bulan terakhir (${monthLabel(lastM[0])}): ${b(lastM[1])}${prevM ? `, ${lastM[1] >= prevM[1] ? 'naik' : 'turun'} dari ${prevM[1]} bulan sebelumnya` : ''}.`
@@ -2813,7 +2823,7 @@ async function pageConversations(view, arg) {
   const mdText = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^[-*] (.+)$/gm, '• $1').replace(/\n/g, '<br>');
   const prepared = box => {
     const P = ai.prepared;
-    box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Pertanyaan yang jawabannya sudah disiapkan dari data agregat komunitas. Tanya bebas tersedia di aplikasi yang berjalan di laptop tim.')}
+    box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Contoh pertanyaan yang disiapkan dari data agregat komunitas.')}
       <div class="kpi-desc" style="margin:0 0 10px">Jawaban dibuat ${tgl(P.made_at)} oleh model ${esc(P.model)} lewat OpenRouter, tanpa pencarian internet. Periksa sebelum dipakai.</div>
       <div class="card chat-card"><div class="chat-log" id="ai-log"><div class="kpi-desc" style="padding:12px">Pilih salah satu pertanyaan di bawah.</div></div>
         <div class="chat-suggest">${P.items.map((x, i) => `<button class="btn sm ghost" type="button" data-p="${i}">${esc(x.q)}</button>`).join('')}</div></div>`;
@@ -2825,7 +2835,7 @@ async function pageConversations(view, arg) {
   const ask = box => {
     // preview provider (no web search) or Claude; without a live assistant, answers prepared beforehand are shown
     if (ai.preview === undefined && !c.assistant && ai.prepared?.items?.length) { prepared(box); return; }
-    box.innerHTML = `${sectionHead('Ask Communiverse AI', ai.preview ? 'Diskusi singkat soal topik yang berpotensi dikembangkan, dari data agregat Communiverse (kata kunci, volume, segmen, tier, activity). Nama, kontak, dan isi pesan member tidak dikirim ke AI.' : 'Tanya apa saja tentang topik komunitas. AI mencocokkan data agregat Communiverse (kata kunci, volume, segmen, tier, activity) dengan informasi terbaru dari internet. Nama, kontak, dan isi pesan member tidak pernah dikirim ke AI.')}
+    box.innerHTML = `${sectionHead('Ask Communiverse AI', 'Tanya apa saja seputar tren &amp; topik komunitas berdasarkan data agregat (tanpa mengirim data pribadi member).')}
       ${ai.preview ? `<div class="kpi-desc" style="margin:0 0 10px">${esc(ai.label)}.</div>` : ''}
       ${c.assistant ? '' : callout(`<strong>Akun Claude communiverse.id belum tersambung.</strong> Jalankan <code>ant auth login</code> sekali di laptop server dan login dengan akun communiverse.id${can('users') ? ' (petunjuk di <a class="link" href="#/users">Users › Integrations</a>)' : ''}. Setelah itu muat ulang halaman ini.`, 'warn', 'alert')}
       <div class="card chat-card"><div class="chat-log" id="ai-log"></div>
@@ -2870,7 +2880,7 @@ async function pageConversations(view, arg) {
   };
   // one page, sections in reading order (owner feedback 9 Dec 2026: tabs made it harder to follow)
   const sections = [['tp-summary', summary], ['tp-recs', recommendations], ['tp-ask', ask], ['tp-activity', activity]];
-  view.innerHTML = `${pageHead('WhatsApp groups', 'Topics', 'Apa yang dibicarakan member, tema yang bisa diangkat, tanya AI, dan seberapa ramai grupnya.')}
+  view.innerHTML = `${pageHead('WhatsApp groups', 'Topics', 'Ringkasan topik grup WhatsApp, rekomendasi tema, Ask AI, dan volume aktivitas chat.')}
     ${sections.map(([id]) => `<section class="section" id="${id}" style="scroll-margin-top:76px"></section>`).join('')}`;
   sections.forEach(([id, fn]) => fn($(`#${id}`)));
   setCrumbs([['Topics', '#/conversations']]);
@@ -2939,7 +2949,7 @@ async function pageUsers(view) {
   const d = await api('/api/users', { method: 'GET' });
   const draw = data => {
     view.innerHTML = `
-    ${pageHead('Operations', 'Users', 'Siapa saja yang bisa membuka aplikasi ini. Community Manager (Admin) mengatur akun. Sub-admin bisa semua hal kecuali akun. Client hanya melihat dan approve/decline pendaftar. Untuk sub-admin dan client, atur halaman mana saja yang boleh dibuka.')}
+    ${pageHead('Operations', 'Users', 'Kelola akun, peran (Admin, Sub-admin, Client), dan batas akses halaman.')}
     <div style="display:flex;flex-direction:column;gap:16px">
       ${data.users.some(u => u.role === 'pending') ? callout(`<strong>${data.users.filter(u => u.role === 'pending').length} akun menunggu persetujuan.</strong> Setujui hanya orang yang kamu kenal: Client bisa melihat semua data, termasuk kontak member.`, 'warn') : ''}
       <div class="card"><div class="card-head"><div><div class="card-title">Accounts (${data.users.length})</div><div class="card-sub">Reset password atau menonaktifkan akun langsung mengakhiri semua sesi akun itu</div></div></div>
@@ -2996,7 +3006,7 @@ async function pageUsers(view) {
 async function drawIntegrations() {
   const box = $('#integrations'); if (!box) return;
   const g = await api('/api/integrations', { method: 'GET' });
-  box.innerHTML = `${sectionHead('Integrations', 'Akun Communiverse yang tersambung ke aplikasi. Kredensial disimpan di server (laptop) saja, tidak di repo.')}
+  box.innerHTML = `${sectionHead('Integrations', 'Layanan eksternal yang terhubung ke aplikasi. Kredensial disimpan aman di server.')}
     <div class="grid g2">
       <div class="card"><div class="card-head"><div><div class="card-title">Claude (Ask AI)</div><div class="card-sub">Akun Claude communiverse.id untuk fitur Ask AI di halaman Topics</div></div><span class="chip ${g.claude.connected && g.claude.ask_ai === 'claude' ? 'good' : 'warn'}">${!g.claude.connected ? 'Not connected' : g.claude.ask_ai === 'claude' ? 'Connected' : 'Belum dipakai'}</span></div>
         ${g.claude.connected && g.claude.ask_ai !== 'claude' ? `<p class="kpi-desc">Ask AI saat ini memakai <b>model gratis</b> lewat OpenRouter dan berjalan normal. Untuk pindah ke Claude (bisa mencari di internet) dibutuhkan saldo API, terpisah dari langganan claude.ai: <a class="link" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">isi saldo</a>.</p>` : ''}
@@ -3037,7 +3047,7 @@ const TOURS = {
     [null, 'Welcome to Communiverse', `Aplikasi ini merangkum kondisi komunitas ${ORG.name}: seberapa sehat, siapa saja membernya, dan apa yang perlu ditindaklanjuti. Panduan ini singkat, bisa dilewati, dan bisa dibuka lagi kapan saja.`],
     [['#nav'], 'Side menu', 'Bagian Analytics untuk membaca data, Operations untuk bekerja dengan data, Reference untuk rumus dan catatan.'],
     ['#menu-btn', 'Menu', 'Tombol ini membuka daftar halaman.'],
-    ['#period', 'Report period', KULA ? /*own<*/'Pilih bulan yang ingin dilihat. Oktober 2026 adalah laporan asli; bulan lain dihitung ulang dari data mentah.'/*>own*/ : 'Pilih bulan yang ingin dilihat.'],
+    ['#period', 'Report period', 'Pilih periode bulan laporan yang ingin dilihat.'],
     ['#mode-ctrl', 'Team or Client view', 'Client menampilkan aplikasi seperti yang dilihat klien: datanya sama, tetapi alat kerja tim tidak ada. Berguna sebelum presentasi.'],
     ['.topbar [data-palette]', 'Quick access', 'Cari nama member atau buka daftar penting dari mana saja. Pintasan keyboard: Ctrl+K.'],
     ['.demo-login', 'Admin login', 'Tampilan yang sedang terbuka menyamarkan nama dan kontak. Login Admin untuk melihat data lengkap.'],
@@ -3053,8 +3063,8 @@ const TOURS = {
   ],
   members: [
     ['.sec-tabs', 'Four views', 'Directory untuk mencari orang, Tiers untuk keaktifan, Segments untuk perbandingan, Shortlist untuk menyusun daftar kandidat.'],
-    ['h:Member Composition', 'Composition', `Siapa member ${ORG.short} dari berbagai sisi. Klik batang grafik untuk melihat nama-namanya.`],
-    [['#list-sec .toolbar'], 'Find a member', 'Cari nama atau perusahaan, lalu saring menurut segmen, tier, dan status.'],
+    ['h:Member Composition', 'Composition', `Sebaran profil member ${ORG.short}. Klik grafik untuk melihat daftar membernya.`],
+    [['#list-sec .toolbar'], 'Find a member', 'Cari nama atau perusahaan, lalu filter menurut segmen, tier, dan status.'],
     ['#mf-list > *', 'Member card', 'Klik kartu untuk membuka profil lengkap: aktivitas, perjalanan, dan sumber datanya.'],
   ],
   'members/tiers': [
@@ -3106,12 +3116,12 @@ const TOURS = {
   actions: [
     ['.sec-tabs', 'Your work queue', 'Member Engagement, calon member, tindak lanjut activity, pengecekan data, dan broadcast.'],
     ['.sec-tabs.sub', 'Three groups', 'Yang belum aktif, yang hampir naik tier, dan yang sudah keluar.'],
-    ['#eng-body .toolbar', 'Filter and export', 'Saring menurut segmen, status, atau PIC, lalu unduh CSV bila perlu.'],
+    ['#eng-body .toolbar', 'Filter and export', 'Filter menurut segmen, status, atau PIC, lalu unduh CSV bila perlu.'],
     ['#eng-body table tbody tr', 'Record the follow-up', 'Pilih status, PIC, dan catatan per orang agar tidak ada yang dihubungi dua kali.', () => can('followup')],
   ],
   'actions/leads': [
     ['.view .section-head', 'Not yet members', 'Orang yang pernah mendaftar activity tetapi belum tercatat sebagai member. Calon undangan bergabung.'],
-    ['.view .toolbar', 'Filter and export', 'Cari, saring menurut status atau PIC, lalu unduh CSV.'],
+    ['.view .toolbar', 'Filter and export', 'Cari, filter menurut status atau PIC, lalu unduh CSV.'],
   ],
   'actions/activity': [
     ['.view .section-head', 'After an activity', 'Pendaftar yang menunggu keputusan dan peserta yang disetujui tetapi tidak datang.'],
