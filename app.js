@@ -3346,7 +3346,14 @@ function showPending(me) {
 }
 
 async function boot() {
-  const me = await (await fetch('/api/me')).json();
+  let me;
+  try {
+    me = await (await fetch('/api/me')).json();
+  } catch (_) {
+    document.body.classList.add('offline');
+    if (window._showOfflineBanner) window._showOfflineBanner();
+    return;
+  }
   if (!me.user) { showAuth(me); return; }
   S.user = me.user;
   if (S.user.role === 'pending') { showPending(me); return; }
@@ -3399,20 +3406,22 @@ function initPwa() {
   document.documentElement.classList.toggle('standalone', isStandalone);
 
   // Offline status banner (no member data is ever cached)
+  const showBanner = () => {
+    document.body.classList.add('offline');
+    if ($('#offline-banner')) return;
+    const el = document.createElement('div');
+    el.id = 'offline-banner';
+    el.className = 'offline-banner';
+    el.innerHTML = '<span>Anda sedang offline — data terbaru menunggu koneksi.</span><button type="button" class="btn sm ghost" id="offline-retry">Coba lagi</button>';
+    document.body.appendChild(el);
+    $('#offline-retry').onclick = () => location.reload();
+  };
+  window._showOfflineBanner = showBanner;
   const syncOnline = () => {
     const off = !navigator.onLine;
     document.body.classList.toggle('offline', off);
-    let el = $('#offline-banner');
-    if (off && !el) {
-      el = document.createElement('div');
-      el.id = 'offline-banner';
-      el.className = 'offline-banner';
-      el.innerHTML = '<span>Anda sedang offline — data terbaru menunggu koneksi.</span><button type="button" class="btn sm ghost" id="offline-retry">Coba lagi</button>';
-      document.body.appendChild(el);
-      $('#offline-retry').onclick = () => location.reload();
-    } else if (!off && el) {
-      el.remove();
-    }
+    if (off) showBanner();
+    else $('#offline-banner')?.remove();
   };
   addEventListener('online', syncOnline);
   addEventListener('offline', syncOnline);
