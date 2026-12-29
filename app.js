@@ -64,6 +64,10 @@ const ICONS = {
   up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', top: '<path d="M6 5h12"/><path d="m6 15 6-6 6 6"/>', bottom: '<path d="M6 19h12"/><path d="m6 9 6 6 6-6"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', rocket: '<path d="M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2"/><path d="M9 12a12 12 0 0 1 11-9 12 12 0 0 1-9 11l-2-2Z"/><path d="M9 12H5l3-4h4M12 15v4l4-3v-4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/>',
+  wa: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3Z"/><path d="M9 8.5c-.3 3.2 3.3 6.8 6.5 6.5"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
   star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3Z"/>',
 };
 const icon = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -126,11 +130,59 @@ function disposeCharts() { CHARTS.forEach(c => c.dispose()); CHARTS = []; }
 function mountChart(el, option, onClick) {
   if (!el) return null;
   const c = echarts.init(el, null, { renderer: 'svg' });
-  if (option.tooltip?.__rich) option.tooltip = boundTip(option.tooltip, el);
+  const tip = option.tooltip, sentuh = !hasFineHover() && !!window.bukaLembar;
+  if (sentuh) option.tooltip = { show: false };
+  else if (tip?.__rich) option.tooltip = boundTip(tip, el);
   c.setOption(option);
-  if (onClick) c.on('click', onClick);
+  if (sentuh) tapChart(c, el, tip, onClick, option.cvNilai);
+  else if (onClick) c.on('click', onClick);
   CHARTS.push(c);
   return c;
+}
+// Ketukan di mana saja pada baris/kolom kategori sudah cukup: batang tipis tidak perlu dibidik dengan jari.
+// Alamat LinkedIn sering diisi tanpa "https://"; isian yang bukan alamat tetap ditampilkan sebagai teks.
+function tautLinkedin(isi) {
+  const v = String(isi || '').trim();
+  if (!v || /^[-–—.]+$/.test(v)) return '';
+  const url = /^https?:\/\//i.test(v) ? v : /^([a-z]{2,3}\.)?linkedin\.com\//i.test(v.replace(/^www\./i, '')) ? `https://${v}` : '';
+  return url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener">Open profile</a>` : esc(v);
+}
+
+function tapChart(c, el, tip, onClick, cvNilai) {
+  el.classList.add('cv-tap');
+  const nilai = d => (d && typeof d === 'object' ? d.value : d);
+  // Sengaja memakai klik DOM, bukan klik zrender: zrender menyala saat jari diangkat, sehingga klik susulan
+  // dari sentuhan yang sama jatuh di latar lembar yang baru dibuka dan langsung menutupnya.
+  el.onclick = ev => {
+    if (c.isDisposed()) return;
+    const kotak = c.getDom().getBoundingClientRect(), tekan = [ev.clientX - kotak.left, ev.clientY - kotak.top];
+    const o = c.getOption();
+    if (o.legend?.length && tekan[1] < parseFloat(o.grid?.[0]?.top ?? 0)) return;   // ketukan pada legenda hanya menyaring seri
+    const tampil = o.legend?.[0]?.selected || {};
+    const series = o.series.map((x, i) => ({ x, i })).filter(({ x }) => !x.silent && tampil[x.name] !== false);
+    const satuan = [...(o.xAxis || []), ...(o.yAxis || [])].some(a => String(a.axisLabel?.formatter || '').includes('%')) ? '%' : '';
+    if (!series.length) return;
+    const judulKartu = el.closest('.card, .hero')?.querySelector('.card-title, h2')?.textContent?.replace(/\bi$/, '').trim() || 'Details';
+    if (series[0].x.type === 'gauge') { if (tip?.formatter) window.bukaLembar(judulKartu, tip.formatter({})); return; }
+    const tegak = o.yAxis?.[0]?.type === 'category', cats = (tegak ? o.yAxis[0] : o.xAxis[0]).data || [''];
+    let i = 0;
+    if (cats.length > 1) {
+      const titik = c.convertFromPixel({ seriesIndex: series[0].i }, tekan);
+      i = Math.round(titik?.[tegak ? 1 : 0] ?? 0);
+    }
+    i = Math.max(0, Math.min(cats.length - 1, i || 0));
+    const semua = series.map(({ x, i: si }) => ({ seriesIndex: si, seriesName: x.name || '', seriesType: x.type, dataIndex: i, name: cats[i], axisValue: cats[i],
+      value: nilai(x.data[i]), color: nilai(x.data[i]) != null ? (x.data[i]?.itemStyle?.color || x.itemStyle?.color) : null }));
+    const params = semua.filter(p => p.value != null);
+    if (!params.length) return;
+    if (tip?.formatter && tip.trigger === 'axis') { window.bukaLembar(judulKartu, tip.formatter(params)); return; }
+    const terisi = params.filter(p => p.value !== 0), baris = terisi.length ? terisi : params;
+    if (onClick && baris.length === 1) { onClick(baris[0]); return; }
+    if (!onClick && tip?.formatter && baris.length === 1) { window.bukaLembar(judulKartu, tip.formatter(baris[0])); return; }
+    const isi = baris.map((p, n) => `<${onClick ? 'button type="button"' : 'div'} class="cv-pilihan" data-n="${n}"><i style="background:${p.color || 'var(--brand)'}"></i><span>${esc(p.seriesName || cats[i] || judulKartu)}</span><b class="num">${cvNilai ? cvNilai(p) : fmt(p.value) + satuan}</b>${onClick ? icon('right') : ''}</${onClick ? 'button' : 'div'}>`).join('');
+    const lembar = window.bukaLembar(cats[i] ? `${judulKartu} · ${cats[i]}` : judulKartu, isi);
+    if (onClick) $$('.cv-pilihan', lembar).forEach(btn => btn.onclick = () => onClick(baris[+btn.dataset.n]));
+  };
 }
 const viewSize = () => ({ w: document.documentElement.clientWidth || innerWidth, h: document.documentElement.clientHeight || innerHeight });
 let _resizeT = null;
@@ -281,6 +333,34 @@ function table(headers, rows, opts = {}) {
 function empty(title, text, ic = 'info') { return `<div class="empty">${icon(ic, 'i')}<h3>${esc(title)}</h3><p>${text}</p></div>`; }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
 
+// ---------- filter: satu tombol, pilihannya di panel (HP: lembar bawah, desktop: popover) ----------
+const fld = (label, html) => `<label class="fld"><span>${label}</span>${html}</label>`;
+const filterBox = fields => `<div class="cv-filter"><button type="button" class="btn ghost" data-filter aria-haspopup="dialog">${icon('filter')}<span>Filter</span><b class="cv-n" hidden></b></button>
+  <div class="cv-panel" hidden><div class="cv-panel-in" role="dialog" aria-modal="true" aria-label="Filter"><div class="cv-panel-head"><h3>Filter</h3><button type="button" class="link" data-filter-reset>Reset</button></div>${fields.join('')}<button type="button" class="btn" data-filter-done>Done</button></div></div></div>`;
+function syncFilter(box) {
+  const bar = box.closest('.toolbar') || box, sel = $$('select', box);
+  const on = sel.map((x, i) => ({ x, i })).filter(({ x }) => x.selectedIndex > 0);
+  const n = $('.cv-n', box); n.textContent = on.length; n.hidden = !on.length;
+  let chips = bar.nextElementSibling;
+  if (!chips?.classList.contains('cv-aktif')) { chips = document.createElement('div'); chips.className = 'cv-aktif'; bar.after(chips); }
+  chips.innerHTML = on.map(({ x, i }) => `<button type="button" class="chip" data-filter-off="${i}">${esc(x.options[x.selectedIndex].textContent)}${icon('x')}</button>`).join('');
+  chips.hidden = !on.length;
+}
+const clearSelect = x => { x.selectedIndex = 0; x.dispatchEvent(new Event('change', { bubbles: true })); };
+const closeFilters = () => { const open = $$('.cv-panel').filter(p => !p.hidden); open.forEach(p => { p.hidden = true; }); return open.length > 0; };
+document.addEventListener('click', e => {
+  const open = e.target.closest('[data-filter]');
+  if (open) { const p = open.nextElementSibling, show = p.hidden; closeFilters(); p.hidden = !show; return; }
+  if (e.target.matches('.cv-panel') || e.target.closest('[data-filter-done]')) { closeFilters(); return; }
+  const reset = e.target.closest('[data-filter-reset]');
+  if (reset) { $$('select', reset.closest('.cv-filter')).forEach(x => x.selectedIndex > 0 && clearSelect(x)); return; }
+  const off = e.target.closest('[data-filter-off]');
+  if (off) { const box = $('.cv-filter', off.parentElement.previousElementSibling); if (box) clearSelect($$('select', box)[+off.dataset.filterOff]); return; }
+  if (!e.target.closest('.cv-filter')) closeFilters();
+});
+document.addEventListener('change', e => { const box = e.target.closest?.('.cv-filter'); if (box) syncFilter(box); });
+new MutationObserver(() => $$('.cv-filter:not([data-siap])').forEach(b => { b.dataset.siap = '1'; syncFilter(b); })).observe(document.body, { childList: true, subtree: true });
+
 // ---------- drawer: every member behind a number ----------
 let drawerOpener = null;
 function openDrawer(g) {
@@ -298,8 +378,7 @@ function openDrawer(g) {
   d.innerHTML = `<div class="drawer-head"><div class="row"><div class="grow-min"><div class="eyebrow">${g.list.length} members</div><h2>${esc(g.title || 'Member list')}</h2>${g.sub ? `<p class="section-desc">${esc(g.sub)}</p>` : ''}</div>
     <button class="icon-btn" type="button" id="drawer-close" aria-label="Close">${icon('x')}</button></div><input class="input" id="drawer-q" placeholder="Search name, company, or role…" aria-label="Filter members"></div><div class="drawer-body" id="drawer-list"></div>
     <div class="drawer-nav"><span id="drawer-pos" class="kpi-desc"></span><div class="drawer-btns">
-      <button class="icon-btn" type="button" data-scroll="top" title="Top" aria-label="Scroll to top">${icon('top')}</button><button class="icon-btn" type="button" data-scroll="up" title="Up" aria-label="Scroll up">${icon('up')}</button>
-      <button class="icon-btn" type="button" data-scroll="down" title="Down" aria-label="Scroll down">${icon('down')}</button><button class="icon-btn" type="button" data-scroll="bottom" title="Bottom" aria-label="Scroll to bottom">${icon('bottom')}</button></div></div>`;
+      <button class="icon-btn" type="button" data-scroll="top" title="Ke paling atas" aria-label="Ke paling atas">${icon('top')}</button><button class="icon-btn" type="button" data-scroll="bottom" title="Ke paling bawah" aria-label="Ke paling bawah">${icon('bottom')}</button></div></div>`;
   render('');
   $('#drawer-q').addEventListener('input', e => render(e.target.value));
   $('#drawer-list').addEventListener('scroll', drawerPos, { passive: true });
@@ -309,7 +388,7 @@ function openDrawer(g) {
   });
   $('#drawer-close').onclick = closeDrawer;
   d.classList.add('open'); d.setAttribute('aria-hidden', 'false'); $('#drawer-backdrop').classList.add('open');
-  setTimeout(() => $('#drawer-q')?.focus(), 40);
+  if (hasFineHover()) setTimeout(() => $('#drawer-q')?.focus(), 40);
 }
 const POP = Object.assign(document.createElement('div'), { className: 'pop' });
 document.body.appendChild(POP);
@@ -353,6 +432,7 @@ function hidePopSoon() {
   }, 250);
 }
 document.addEventListener('mouseover', e => {
+  if (!hasFineHover()) return;   // di layar sentuh, ketukan tidak boleh memunculkan popover
   const el = e.target.closest('[data-pop]'), inf = e.target.closest('[data-info]');
   if (POP.dataset.pinned) { if (inf || el || e.target.closest('.pop')) clearTimeout(popHide); return; }
   if (inf && inf !== popFor) showInfo(inf);
@@ -383,7 +463,7 @@ function closeDrawer() {
 }
 $('#drawer-backdrop').onclick = closeDrawer;
 addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if (MODAL.classList.contains('open')) { closeModal(); return; } if ($('#sidebar')?.classList.contains('open')) { closeSidebar(); return; } closeDrawer(); hidePopNow(); }
+  if (e.key === 'Escape') { if (MODAL.classList.contains('open')) { closeModal(); return; } if (closeFilters()) return; if ($('#sidebar')?.classList.contains('open')) { closeSidebar(); return; } closeDrawer(); hidePopNow(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-pop], [data-same]')) {
     e.preventDefault(); e.target.closest('[data-pop], [data-same]').click();
   }
@@ -435,7 +515,7 @@ const ROUTES = [
   { id: 'actions', label: 'Action Center', icon: 'inbox', group: 'Operations' },
   { id: 'data', label: 'Data & Sources', icon: 'database', group: 'Operations' },
   { id: 'users', label: 'Users', icon: 'user', group: 'Operations' },
-  { id: 'method', label: 'Methodology & Notes', icon: 'book', group: 'Reference' },
+  { id: 'method', label: 'Methodology', icon: 'book', group: 'Reference' },
 ];
 const PUBLIC_PAGES = ['overview', 'events', 'event', 'ev', 'method'];
 const REDIRECTS = { meeting: '#/report', outlook: '#/overview', segments: '#/members/segments', tiers: '#/members/tiers', activate: '#/actions/engagement' };
@@ -446,9 +526,11 @@ function sectionTabs(base, sections, active) {
 async function sectionPage(view, base, title, sections, arg, mySeq) {
   const cur = sections.find(x => x.id === arg) || sections[0];
   view.innerHTML = `${sectionTabs(base, sections, cur.id)}<div id="sec-body"></div>`;
+  const tabs = $('.sec-tabs', view), on = tabs && $('.sec-tab.on', tabs);
+  if (on) tabs.scrollLeft = on.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
   await cur.fn($('#sec-body'), mySeq);
   if (mySeq != null && mySeq !== routeSeq) return;
-  setCrumbs(cur === sections[0] ? [[title, `#/${base}`]] : [[title, `#/${base}`], [cur.label, '']]);
+  setCrumbs([[title, '']]);   // tab setingkat: tanpa panah kembali, judulnya nama seksi
 }
 async function pageMembersHub(view, arg, mySeq) {
   return sectionPage(view, 'members', 'Members', [
@@ -472,7 +554,6 @@ function renderNav(active) {
     const on = active === r.id || (active === 'member' && r.id === 'members') || ((active === 'event' || active === 'ev' || active === 'sheet' || active === 'types') && r.id === 'events');
     html += `<a class="nav-item ${on ? 'active' : ''}" href="#/${r.id}" data-tip="${esc(r.label)}"${on ? ' aria-current="page"' : ''}>${icon(r.icon)}<span>${esc(r.label)}</span></a>`;
   }
-  if (S.mode !== 'client' && S.user?.role !== 'client' && mayOpen('members')) html += `<div class="nav-group">Shortcuts</div><div class="shortcut-grid">${SHORTCUTS.map((x, i) => `<button type="button" class="sc-btn" data-shortcut="${i}" data-tip="${esc(x.label)}" aria-label="${esc(x.label)}">${icon(x.icon)}</button>`).join('')}</div>`;
   $('#nav').innerHTML = html;
   const showHub = ['super_admin', 'admin', 'community_manager', 'community_officer'].includes(S.user?.role) && !window.CV_ANON && location.hostname !== 'demo.communiverse.id';
   const hubLink = showHub ? `<a class="nav-item hub-back" href="https://app.communiverse.id" data-tip="All Projects">${icon('back')}<span>All Projects</span></a>` : '';
@@ -493,7 +574,7 @@ function setCrumbs(parts) {
 }
 
 // An account can be limited to some parts of the app (set on the Users page); the server refuses the rest as well
-const SECTION_LABEL = { overview: 'Overview', members: 'Members', conversations: 'Topics', events: 'Activities', report: 'Monthly Report', actions: 'Action Center', data: 'Data & Sources', method: 'Methodology & Notes' };
+const SECTION_LABEL = { overview: 'Overview', members: 'Members', conversations: 'Topics', events: 'Activities', report: 'Monthly Report', actions: 'Action Center', data: 'Data & Sources', method: 'Methodology' };
 const sectionOf = page => page === 'member' ? 'members' : ['event', 'ev', 'sheet', 'types'].includes(page) ? 'events' : page;
 // previewing the Client view (the admin toggle) opens only what a real Client may open; the public demo keeps all its pages
 const mayOpen = page => {
@@ -718,7 +799,7 @@ async function pageOverview(view, _arg, mySeq) {
   <section class="section">
     ${sectionHead('Member Growth', 'Pertumbuhan member baru yang lolos seleksi per bulan.')}
     <div class="card"><div class="card-head"><div><div class="card-title">Eligible registrations per month</div><div class="card-sub">Split by segment</div></div>${info('Member growth', IX.growth)}</div><div id="c-growth" class="chart"></div><div class="legend">${SEGMENTS.map(s => `<span><i style="background:${T().seg[s]}"></i>${esc(s)}</span>`).join('')}</div></div>
-    ${o.targets ? `<h3 class="sub-title">Targets</h3><div class="grid g4">${o.targets.items.map(x => { const p = x.actual / x.target * 100; return `<div class="card"><div class="kpi-label card-i">${icon('target')}${esc(x.name)}<span class="info-wrap">${info(x.name, IX.target(x))}</span></div><div class="kpi-value num has-pop" ${targetPop(x, ms, evs)}>${fmt(x.actual)}<small>/ ${fmt(x.target)}</small></div>${bar(p, 100, p >= 100 ? 'var(--good)' : 'var(--brand)')}<div class="meter-row"><span>${p >= 100 ? 'Target achieved' : 'In progress'}</span><span>${Math.round(p)}%</span></div></div>`; }).join('')}</div><p class="kpi-desc mt-2">Sumber: isian target di halaman Monthly Report.</p>` : ''}
+    ${o.targets ? `<h3 class="sub-title">Targets</h3><div class="grid g4">${o.targets.items.map(x => { const p = x.actual / x.target * 100; return `<div class="card"><div class="kpi-label card-i">${icon('target')}${esc(x.name)}<span class="info-wrap">${info(x.name, IX.target(x))}</span></div><div class="kpi-value num has-pop" ${targetPop(x, ms, evs)}>${fmt(x.actual)}<small>/ ${fmt(x.target)}</small></div>${bar(p, 100, p >= 100 ? 'var(--good)' : 'var(--brand)')}<div class="meter-row"><span>${p >= 100 ? 'Target achieved' : 'In progress'}</span><span>${Math.round(p)}%</span></div></div>`; }).join('')}</div>` : ''}
   </section>
 
   <section class="section">
@@ -736,10 +817,7 @@ async function pageOverview(view, _arg, mySeq) {
     <div class="card p-2"><div class="grid g3">${[...o.churned].sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(x => { const m = S.byId?.[x.id] || { id: x.id, name: x.name, segment: x.segment }; return x.id ? memberRow(m, `<div class="text-right"><span class="chip bad">${tgl(x.date)}</span><div class="kpi-desc mt-1">${esc(x.segment || '')}</div></div>`) : ''; }).join('')}</div></div>
   </section>` : ''}
 
-  <section class="section">
-    ${sectionHead('Data Sources for This Report', 'Sumber data yang dipakai untuk menghitung angka di halaman ini.')}
-    ${r.recalculated ? callout(r.recalculated) : callout(`<strong>Dari mana angka-angka ini?</strong> Seluruh angka kesehatan, tier, event, status churn, dan profil member dihitung langsung dari <strong>2 Google Spreadsheets</strong> (Database Member &amp; Master Event) dan <strong>export chat WhatsApp</strong>. ${mayOpen('method') ? 'Penjelasan lengkap definisi dan rumus ada di halaman <a class="link" href="#/method">Methodology &amp; Notes</a>.' : ''}`)}
-  </section>`;
+`;
   outlookInto('#ov-pace-box', outlookPace);
 
   // CHS gauge
@@ -750,7 +828,7 @@ async function pageOverview(view, _arg, mySeq) {
     title: { offsetCenter: [0, '42%'], color: t.muted, fontSize: 12, fontWeight: 600 },
     detail: { offsetCenter: [0, '-2%'], valueAnimation: true, formatter: '{value}', color: t.ink, fontSize: 48, fontWeight: 600, fontFamily: 'Plus Jakarta Sans' },
     data: [{ value: c.value, name: 'of 100' }] }],
-    tooltip: richTooltip(() => `<div class="tt"><div class="tt-title mb-2">Community Health Score ${c.value}</div>${r.dimensions.map(d => `<div class="tt-row"><span><i class="tt-key" style="background:${dimColor(d)}"></i>${d.key} ${esc(DIM_TEXT[d.key]?.[0] || '')}</span><b>${(d.value * d.weight).toFixed(1)}</b></div>`).join('')}<div class="tt-sub mt-2">Arahkan kursor ke angka tiap dimensi di bawah untuk melihat siapa orangnya.</div></div>`) });
+    tooltip: richTooltip(() => `<div class="tt"><div class="tt-title mb-2">Community Health Score ${c.value}</div>${r.dimensions.map(d => `<div class="tt-row"><span><i class="tt-key" style="background:${dimColor(d)}"></i>${d.key} ${esc(DIM_TEXT[d.key]?.[0] || '')}</span><b>${(d.value * d.weight).toFixed(1)}</b></div>`).join('')}<div class="tt-sub mt-2">${hasFineHover() ? 'Arahkan kursor ke' : 'Ketuk'} angka tiap dimensi di bawah untuk melihat siapa orangnya.</div></div>`) });
 
   tierChart($('#c-tiers'), r, ms);
   growthChart($('#c-growth'), ms, o.monthly_growth);
@@ -774,6 +852,7 @@ function trendCharts(h, people) {
     series: [{ name: 'Existing', type: 'line', symbolSize: 8, lineStyle: { width: 2, color: t.brand }, itemStyle: { color: t.brand }, label: { show: true, position: 'top', color: t.ink, fontWeight: 600 }, data: M.map(m => m.existing) },
       { name: 'Eligible', type: 'line', symbolSize: 6, lineStyle: { width: 2, color: t.tier[3], type: 'dashed' }, itemStyle: { color: t.tier[3] }, data: M.map(m => m.eligible) }] }));
   mountChart($('#c-trend-tier'), baseOpt({
+    cvNilai: p => `${M[p.dataIndex].tiers[TIERS.indexOf(p.seriesName)]} (${p.value}%)`,
     tooltip: richTooltip(p => { const m = M[p.dataIndex], tot = m.tiers.reduce((a, b) => a + b, 0), tier = p.seriesName, i = TIERS.indexOf(tier);
       const l = (people?.[m.period]?.tiers?.[tier] || []).map(x => S.byId?.[x]).filter(Boolean);
       const k = trendKeys[`${m.period}${tier}`] ||= group(`${tier} · ${m.label}`, 'Tier dihitung dari poin kumulatif s/d akhir bulan.', l);
@@ -945,6 +1024,8 @@ async function pageMembers(view) {
   const active = ms.filter(m => !m.churn);
   const tiered = ms.filter(m => m.tier);
   const contrib = ms.filter(m => m.contributor);
+  const KOSONG = ['Kosong', 'Tidak dicatat', 'Belum mengisi', 'Tidak valid (perlu cek)'];
+  const dims = DIMS.filter(d => ms.some(m => d.key === 'tier' ? m.tier : d.multi ? m[d.key]?.length : m[d.key] && !KOSONG.includes(m[d.key])));
   view.innerHTML = `
   ${pageHead('Member database', `${ORG.short} Members`, `Daftar member aktif &amp; eligible ${ORG.short}. Klik grafik atau nama member untuk membuka profil lengkap.`)}
   <div class="grid g4">
@@ -956,24 +1037,26 @@ async function pageMembers(view) {
 
   <section class="section">
     ${sectionHead('Member Composition', `Sebaran profil member ${ORG.short} berdasarkan segmen, peran, dan domisili. Klik grafik untuk melihat daftar membernya.`)}
-    <div class="grid g2">${DIMS.map((d, i) => `<div class="card"><div class="card-head"><div><div class="card-title">${d.title}</div><div class="card-sub">${d.sub}</div></div></div><div id="dim-${i}" class="chart"></div></div>`).join('')}</div>
+    <div class="grid g2">${dims.map((d, i) => `<div class="card"><div class="card-head"><div><div class="card-title">${d.title}</div><div class="card-sub">${d.sub}</div></div></div><div id="dim-${i}" class="chart"></div></div>`).join('')}</div>
   </section>
 
   <section class="section" id="list-sec">
     ${sectionHead('Member List', 'Cari dan filter member, lalu klik untuk membuka profil lengkap.')}
     <div class="toolbar">
       <input class="input search" id="mf-q" aria-label="Search members" placeholder="Search name, role, company…" value="${esc(MF.q)}">
-      <select class="select" id="mf-seg" aria-label="Filter by segment">${['', ...SEGMENTS].map(x => `<option value="${esc(x)}" ${MF.seg === x ? 'selected' : ''}>${esc(x) || 'All segments'}</option>`).join('')}</select>
-      <select class="select" id="mf-tier" aria-label="Filter by tier"><option value="">All tiers</option>${TIERS.map(x => `<option value="${esc(x)}" ${MF.tier === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="none" ${MF.tier === 'none' ? 'selected' : ''}>Not computed</option></select>
-      <select class="select" id="mf-status" aria-label="Filter by status"><option value="">All statuses</option><option value="active" ${MF.status === 'active' ? 'selected' : ''}>Active</option><option value="churn" ${MF.status === 'churn' ? 'selected' : ''}>Churned</option><option value="contrib" ${MF.status === 'contrib' ? 'selected' : ''}>Contributor</option></select>
-      ${MS?.ready ? `<select class="select" id="mf-crm" aria-label="Filter by member status"><option value="">All member statuses</option>${MS.statuses.map(x => `<option value="${esc(x)}" ${MF.crm === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}
-      <select class="select" id="mf-sort" aria-label="Sort members"><option value="score" ${MF.sort === 'score' ? 'selected' : ''}>Sort: highest score</option><option value="name" ${MF.sort === 'name' ? 'selected' : ''}>Sort: name A–Z</option><option value="join" ${MF.sort === 'join' ? 'selected' : ''}>Sort: newest</option></select>
+      ${filterBox([
+        fld('Segment', `<select class="select" id="mf-seg">${['', ...SEGMENTS].map(x => `<option value="${esc(x)}" ${MF.seg === x ? 'selected' : ''}>${esc(x) || 'All segments'}</option>`).join('')}</select>`),
+        fld('Tier', `<select class="select" id="mf-tier"><option value="">All tiers</option>${TIERS.map(x => `<option value="${esc(x)}" ${MF.tier === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="none" ${MF.tier === 'none' ? 'selected' : ''}>Not computed</option></select>`),
+        fld('Status', `<select class="select" id="mf-status"><option value="">All statuses</option><option value="active" ${MF.status === 'active' ? 'selected' : ''}>Active</option><option value="churn" ${MF.status === 'churn' ? 'selected' : ''}>Churned</option><option value="contrib" ${MF.status === 'contrib' ? 'selected' : ''}>Contributor</option></select>`),
+        ...(MS?.ready ? [fld('Member status', `<select class="select" id="mf-crm"><option value="">All member statuses</option>${MS.statuses.map(x => `<option value="${esc(x)}" ${MF.crm === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`)] : []),
+        fld('Sort by', `<select class="select" id="mf-sort"><option value="score" ${MF.sort === 'score' ? 'selected' : ''}>Highest score</option><option value="name" ${MF.sort === 'name' ? 'selected' : ''}>Name A–Z</option><option value="join" ${MF.sort === 'join' ? 'selected' : ''}>Newest</option></select>`),
+      ])}
     </div>
     <div class="kpi-desc mb-3" id="mf-count"></div>
     <div class="grid g3" id="mf-list"></div>
     <div class="text-center mt-5"><button type="button" class="btn ghost" id="mf-more">Show more</button></div>
   </section>`;
-  DIMS.forEach((d, i) => dimChart($(`#dim-${i}`), ms, d));
+  dims.forEach((d, i) => dimChart($(`#dim-${i}`), ms, d));
   const draw = () => {
     const q = MF.q.toLowerCase();
     let l = ms.filter(m => (!MF.seg || m.segment === MF.seg) && (!MF.tier || (MF.tier === 'none' ? !m.tier : m.tier === MF.tier))
@@ -1070,7 +1153,7 @@ function slPick(members, o) {
 }
 // SHORTLIST-LOGIC-END
 if (ORG.history_from) SL_DEFAULTS.founding = ORG.history_from;
-const SL = { ...SL_DEFAULTS, off: [], counts: {}, excluded: [], seed: '', asOf: '' };
+const SL = { ...SL_DEFAULTS, off: SL_CRITERIA.map(c => c.id), counts: {}, excluded: [], seed: '', asOf: '' };
 
 async function pageShortlist(view) {
   const ms = await members();
@@ -1084,45 +1167,51 @@ async function pageShortlist(view) {
   const withSize = ms.filter(m => slSize(m.employees)).length;
   const sizeBoxes = key => SL_SIZES.map(s => `<label class="chip cursor-pointer"><input type="checkbox" data-size="${key}" value="${s[0]}" ${SL[key].includes(s[0]) ? 'checked' : ''}> ${s[0]}</label>`).join(' ');
   const num = (key, label, min = 1) => `<label class="fld"><span>${label}</span><input class="input" type="number" min="${min}" data-opt="${key}" value="${SL[key]}"></label>`;
+  const periode = () => `Recent = ${SL.window} bulan · aktif ≥ ${SL.minEvents} activity atau ≥ ${SL.minMessages} pesan`;
   view.innerHTML = `
-  ${pageHead('Pick people by criteria', 'Shortlist', 'Susun daftar kandidat berdasarkan kriteria tertentu (mis. FGD atau undangan), lalu ekspor ke CSV.')}
-  <div class="card"><div class="card-title">Rules</div>
-    <div class="grid g4 mt-3">
-      <label class="fld"><span>As of date</span><input class="input" type="date" data-opt="asOf" value="${SL.asOf || natural}"></label>
-      ${num('window', '“Recent” means last … months')}
-      ${num('minEvents', 'Active: activities attended, at least')}
-      ${num('minMessages', 'or messages, at least')}
-      <label class="fld"><span>Segment</span><select class="select" data-opt="segment">${['', ...SEGMENTS].map(x => `<option value="${esc(x)}" ${SL.segment === x ? 'selected' : ''}>${esc(x) || 'All segments'}</option>`).join('')}</select></label>
-      <label class="fld"><span>${ORG.short} started</span><input class="input" type="month" data-opt="founding" value="${SL.founding}"></label>
+  ${pageHead('Pick people by criteria', 'Shortlist', 'Pilih kriteria, periksa orangnya, lalu ekspor ke CSV.')}
+  <details class="card cv-aturan"><summary><span><b>Rules</b><small id="sl-ringkas">${periode()}</small></span>${icon('down')}</summary>
+    <div class="grid g3 mt-4">
+      ${fld('As of date', `<input class="input" type="date" data-opt="asOf" value="${SL.asOf || natural}">`)}
+      ${num('window', 'Recent period (months)')}
+      ${num('minEvents', 'Min. activities attended')}
+      ${num('minMessages', 'Min. messages sent')}
+      ${fld('Segment', `<select class="select" data-opt="segment">${['', ...SEGMENTS].map(x => `<option value="${esc(x)}" ${SL.segment === x ? 'selected' : ''}>${esc(x) || 'All segments'}</option>`).join('')}</select>`)}
+      ${fld('Community start month', `<input class="input" type="month" data-opt="founding" value="${SL.founding}">`)}
     </div>
-    <div class="mt-4"><div class="kpi-desc">Mid-size company (headcount)</div><div class="chips mt-2">${sizeBoxes('midSizes')}</div></div>
-    <div class="mt-3"><div class="kpi-desc">Enterprise (headcount)</div><div class="chips mt-2">${sizeBoxes('entSizes')} <label class="chip cursor-pointer"><input type="checkbox" data-flag ${SL.entFlag ? 'checked' : ''}> Also include Enterprise / C-level</label></div></div>
-  </div>
-  <div class="mt-3">${callout(`Aktivitas dihitung sesuai periode yang dipilih di kanan atas. Churn terakhir tercatat <b>${lastChurn ? tgl(lastChurn) : '—'}</b>. Jumlah karyawan hanya diisi <b>${withSize} dari ${ms.length}</b> member, jadi kriteria ukuran perusahaan bisa kurang.`, 'warn')}</div>
-  <div class="toolbar mt-4">
-    <button class="btn" type="button" id="sl-csv">${icon('download')} Download CSV</button>
-    <button class="btn ghost" type="button" id="sl-shuffle">Other candidates</button>
-    <button class="btn ghost" type="button" id="sl-reset">Reset</button>
-    <span class="kpi-desc" id="sl-total"></span></div>
-  <div id="sl-out"></div>`;
+    <div class="mt-4"><div class="cv-label">Mid-size company (headcount)</div><div class="chips mt-2">${sizeBoxes('midSizes')}</div></div>
+    <div class="mt-4"><div class="cv-label">Enterprise (headcount)</div><div class="chips mt-2">${sizeBoxes('entSizes')} <label class="chip cursor-pointer"><input type="checkbox" data-flag ${SL.entFlag ? 'checked' : ''}> Include Enterprise / C-level</label></div></div>
+  </details>
+  <section class="section">${sectionHead(`Criteria ${info('Data yang dipakai', `Aktivitas dihitung sesuai periode laporan yang dipilih. Churn terakhir tercatat <b>${lastChurn ? tgl(lastChurn) : '—'}</b>. Jumlah karyawan diisi <b>${withSize} dari ${ms.length}</b> member, jadi kriteria ukuran perusahaan bisa kurang.`)}`, 'Centang kriteria yang ingin dipakai.')}
+    <div class="card cv-krit" id="sl-krit"></div></section>
+  <section class="section">${sectionHead('Selected People', '<span id="sl-total"></span>')}
+    <div class="cv-aksi"><button class="btn" type="button" id="sl-csv">${icon('download')} Download CSV</button>
+      <button class="btn ghost" type="button" id="sl-shuffle">${icon('refresh')} Shuffle</button>
+      <button class="btn ghost" type="button" id="sl-reset">Reset</button></div>
+    <div id="sl-out"></div></section>`;
   let result = [];
   const draw = () => {
     result = slPick(ms, { ...SL, asOf: SL.asOf || natural });
-    $('#sl-total').textContent = `${result.reduce((a, c) => a + c.picks.length, 0)} orang terpilih${SL.excluded.length ? ` · ${SL.excluded.length} diganti` : ''}`;
-    $('#sl-out').innerHTML = SL_CRITERIA.map(def => {
+    const total = result.reduce((a, c) => a + c.picks.length, 0);
+    $('#sl-total').textContent = `${total} orang terpilih${SL.excluded.length ? ` · ${SL.excluded.length} diganti` : ''}`;
+    $('#sl-ringkas').textContent = periode();
+    $('#sl-csv').disabled = !total; $('#sl-shuffle').disabled = !result.length;
+    $('#sl-krit').innerHTML = SL_CRITERIA.map(def => {
       const c = result.find(x => x.id === def.id), on = !!c;
-      const head = `<div class="card-head"><div><div class="card-title"><label class="cursor-pointer"><input type="checkbox" data-on="${def.id}" ${on ? 'checked' : ''}> ${def.title}</label></div><div class="card-sub">${def.desc}${on ? ` · ${c.available} orang memenuhi` : ''}</div></div>
-        <label class="kpi-desc">Count <input class="input w-num" type="number" min="0" data-count="${def.id}" value="${SL.counts[def.id] ?? def.n}"></label></div>`;
-      if (!on) return `<div class="card mb-4">${head}</div>`;
-      const short = c.picks.length < c.want ? callout(`Hanya ${c.picks.length} dari ${c.want} yang bisa diisi. Longgarkan aturannya kalau perlu.`, 'warn') : '';
+      return `<div class="cv-kriteria ${on ? 'on' : ''}"><label><input type="checkbox" data-on="${def.id}" ${on ? 'checked' : ''}><span><b>${def.title}</b><small>${def.desc}${on ? ` · ${c.available} orang memenuhi` : ''}</small></span></label>
+        ${on ? `<input class="input" type="number" min="0" inputmode="numeric" data-count="${def.id}" value="${SL.counts[def.id] ?? def.n}" aria-label="Count for ${def.title}">` : ''}</div>`;
+    }).join('');
+    $('#sl-out').innerHTML = result.length ? result.map(c => {
+      const short = c.picks.length < c.want ? `<p class="cv-kurang">Hanya ${c.picks.length} dari ${c.want} yang bisa diisi. Longgarkan aturannya kalau perlu.</p>` : '';
       const rows = c.picks.map(p => {
         const k = contacts[p.m.id] || {};
-        return [`<a class="link" href="#/member/${p.m.id}">${esc(p.m.name)}</a>`, esc(p.m.segment), `${esc(p.m.company || '—')}${p.size ? `<div class="kpi-desc">${esc(p.size)}</div>` : ''}`, esc(p.why),
-          `${k.phone ? `<a class="link" href="${waLink(k.phone)}" target="_blank" rel="noopener">${esc(k.phone)}</a>` : '—'}<div class="kpi-desc">${esc(k.email || '')}</div>`,
-          `<button class="btn ghost sm" type="button" data-swap="${p.m.id}">Replace</button>`];
-      });
-      return `<div class="card mb-4">${head}${short}${rows.length ? table([{ t: 'Name' }, { t: 'Segment' }, { t: 'Company' }, { t: 'Why' }, { t: 'Contact' }, { t: '' }], rows) : ''}</div>`;
-    }).join('');
+        return `<div class="cv-orang">${avatar(p.m, 'sm')}<a class="cv-isi-orang" href="#/member/${p.m.id}"><b>${esc(p.m.name)}</b><small>${esc([p.m.segment, p.m.company, p.size].filter(Boolean).join(' · '))}</small><small>${esc(p.why)}</small></a>
+          ${k.phone ? `<a class="icon-btn" href="${waLink(k.phone)}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(p.m.name)}" data-tip="WhatsApp ${esc(k.phone)}">${icon('wa')}</a>` : ''}
+          ${k.email ? `<a class="icon-btn" href="mailto:${esc(k.email)}" aria-label="Email ${esc(p.m.name)}" data-tip="${esc(k.email)}">${icon('mail')}</a>` : ''}
+          <button class="icon-btn" type="button" data-swap="${p.m.id}" aria-label="Replace ${esc(p.m.name)}" data-tip="Replace">${icon('refresh')}</button></div>`;
+      }).join('');
+      return `<div class="card cv-hasil"><div class="card-head"><div class="card-title">${c.title}</div><span class="chip">${c.picks.length}</span></div>${short}${rows || '<p class="kpi-desc">Tidak ada kandidat.</p>'}</div>`;
+    }).join('') : empty('No criteria selected', 'Centang minimal satu kriteria di atas.', 'list');
   };
   draw();
   view.querySelectorAll('[data-opt]').forEach(el => el.onchange = () => {
@@ -1133,7 +1222,7 @@ async function pageShortlist(view) {
   });
   view.querySelectorAll('[data-size]').forEach(el => el.onchange = () => { const k = el.dataset.size; SL[k] = [...view.querySelectorAll(`[data-size="${k}"]:checked`)].map(x => x.value); draw(); });
   view.querySelector('[data-flag]').onchange = e => { SL.entFlag = e.target.checked; draw(); };
-  $('#sl-out').onchange = e => {
+  $('#sl-krit').onchange = e => {
     const t = e.target;
     if (t.dataset.on) SL.off = t.checked ? SL.off.filter(x => x !== t.dataset.on) : [...SL.off, t.dataset.on];
     else if (t.dataset.count) { SL.counts[t.dataset.count] = Math.max(0, +t.value || 0); t.value = SL.counts[t.dataset.count]; }
@@ -1142,7 +1231,7 @@ async function pageShortlist(view) {
   };
   $('#sl-out').onclick = e => { const b = e.target.closest('[data-swap]'); if (b) { SL.excluded.push(b.dataset.swap); draw(); } };
   $('#sl-shuffle').onclick = () => { SL.seed = String(Date.now()); draw(); };
-  $('#sl-reset').onclick = () => { Object.assign(SL, SL_DEFAULTS, { midSizes: [...SL_DEFAULTS.midSizes], entSizes: [...SL_DEFAULTS.entSizes], off: [], counts: {}, excluded: [], seed: '', asOf: '' }); pageShortlist(view); };
+  $('#sl-reset').onclick = () => { Object.assign(SL, SL_DEFAULTS, { midSizes: [...SL_DEFAULTS.midSizes], entSizes: [...SL_DEFAULTS.entSizes], off: SL_CRITERIA.map(c => c.id), counts: {}, excluded: [], seed: '', asOf: '' }); pageShortlist(view); };
   $('#sl-csv').onclick = () => {
     // a cell that starts with = + - @ (even after leading spaces/tabs) would be run as a formula by a spreadsheet
     const safe = v => /^[\t\r]|^\s*[=+\-@]/.test(String(v ?? '')) ? `'${v}` : v;
@@ -1161,7 +1250,6 @@ async function pageMember(view, id) {
   await members();
   const d = await api(`/api/member/${encodeURIComponent(id)}`), crmStatus = hasSheets() ? (await memberStatus()).by_member?.[id] : null;
   const m = { ...d.member, ...(S.byId[id] || {}) }, pr = d.progress;
-  d.similar.forEach(withNames);
   setCrumbs([['Members', '#/members'], [m.name, '']]);
   const tenureEnd = m.churn ? new Date(m.churn) : new Date();
   const rawDays = m.join ? Math.round((tenureEnd - new Date(m.join)) / 864e5) : null;
@@ -1180,91 +1268,74 @@ async function pageMember(view, id) {
   } else {
     progress = `<div class="kpi-desc">Score</div><div class="score-lg c-muted num">0</div><div class="kpi-desc">Belum pernah aktif.</div>`;
   }
+  const KOSONG = ['', '—', 'Kosong', 'Tidak dicatat', 'Belum mengisi', 'Tidak valid (perlu cek)'];
+  const ada = v => v != null && !KOSONG.includes(String(v).trim());
+  const baris = (label, html) => html ? `<div class="cv-baris"><dt>${label}</dt><dd>${html}</dd></div>` : '';
+  const teks = (label, v) => baris(label, ada(v) ? esc(v) : '');
+  const sama = (label, field, v, ket) => baris(label, ada(v) ? same(field, v, ket) : '');
+  const grup = (judul, isi) => isi.trim() ? `<div class="card cv-grup"><h3>${judul}</h3><dl>${isi}</dl></div>` : '';
+  const hp = d.phone && ada(d.phone), surel = d.email && ada(d.email);
+  const wa = Object.entries(d.contacts || {}).map(([k, v]) => `${esc(k.replace(/ \([a-z_]+\)$/, ''))} <span class="muted">· ${v} pesan</span>`).join('<br>');
+  const chipsSama = (field, list, ket, cls = '') => list.map(x => `<button type="button" class="chip ${cls} cursor-pointer" data-same='${esc(JSON.stringify([field, x]))}' data-label="${ket}">${esc(lid(x))}</button>`).join('');
+  const angka = (label, value, desc) => `<div><span>${label}</span><b class="num">${value}</b><small>${desc}</small></div>`;
+  const orangEvent = (x, ikon, warna, sub, href) => `<${href ? `a href="${href}"` : 'div'} class="mrow ${href ? '' : 'cursor-default'}"><span class="kpi-ico ${warna}">${icon(ikon)}</span><div class="grow"><div class="fw-700">${esc(x)}</div><div class="kpi-desc">${sub}</div></div>${href ? icon('right') : ''}</${href ? 'a' : 'div'}>`;
+  if (S.mtabId !== id) { S.mtabId = id; S.mtab = 'profil'; }
+  const TAB = [['profil', 'Profile'], ['aktivitas', 'Activity'], ['riwayat', 'Journey'], ['followup', 'Follow-up']];
   view.innerHTML = `
-  <a class="link mb-4" href="#/members">${icon('back')} All members</a>
-  <div class="hero hero-profile mt-3">
-    <div class="row-flex gap-5 align-center grow-min">${avatar(m, 'lg')}<div class="grow-min">
-      <div class="eyebrow">Member profile</div><h1>${esc(m.name)}</h1><div class="lead mt-1">${esc(m.role || '—')}${m.company ? ` · ${esc(m.company)}` : ''}${m.nick ? ` · dipanggil <strong>${esc(m.nick)}</strong>` : ''}</div>
-      <div class="chips mt-3">${crmStatus ? memberChip(crmStatus) : ''}${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? `<span class="chip bad">Churn ${tgl(m.churn)}</span>` : '<span class="chip good">Active</span>'}${m.contributor ? '<span class="chip good">Contributor</span>' : ''}${d.wa_status && d.wa_status.code !== 'di_grup' ? `<span class="chip ${d.wa_status.code === 'keluar_general' ? 'bad' : 'warn'}">${esc(d.wa_status.label)}</span>` : ''}${m.acq && m.acq !== 'Tidak dicatat' ? `<span class="chip">Recruited via ${esc(m.acq)}</span>` : ''}</div></div></div>
-    <div class="card">${progress}</div>
+  <div class="cv-kepala">
+    <div class="card cv-id">${avatar(m, 'lg')}<h1>${esc(m.name)}</h1>
+      <p class="lead">${esc([ada(m.role) ? m.role : '', ada(m.company) ? m.company : ''].filter(Boolean).join(' · '))}</p>
+      <div class="chips">${crmStatus ? memberChip(crmStatus) : ''}${segChip(m.segment)}${tierChip(m.tier)}${m.churn ? `<span class="chip bad">Churn ${tgl(m.churn)}</span>` : '<span class="chip good">Active</span>'}${m.contributor ? '<span class="chip good">Contributor</span>' : ''}${d.wa_status && d.wa_status.code !== 'di_grup' ? `<span class="chip ${d.wa_status.code === 'keluar_general' ? 'bad' : 'warn'}">${esc(d.wa_status.label)}</span>` : ''}</div>
+      ${hp || surel ? `<div class="cv-aksi">${hp ? `<a class="btn" href="${waLink(d.phone)}" target="_blank" rel="noopener">${icon('wa')} WhatsApp</a>` : ''}${surel ? `<a class="btn ghost" href="mailto:${esc(d.email)}">${icon('mail')} Email</a>` : ''}</div>` : ''}</div>
+    <div class="cv-ringkas"><div class="card">${progress}</div>
+      <div class="card cv-angka">
+        ${angka('Activities', m.events ?? 0, d.missed_events.length ? `${d.missed_events.length}× tidak hadir` : 'hadir')}
+        ${angka('Messages', m.wa ?? 0, d.wa_last ? `terakhir ${tgl(d.wa_last)}` : 'belum pernah')}
+        ${angka(m.churn ? 'Retained' : 'Tenure', days != null ? fmt(days) : '—', days != null ? `hari · sejak ${tgl(m.join)}` : '')}
+        ${angka('Rank', d.rank ? `#${d.rank.pos}` : '—', d.rank ? `dari ${d.rank.of}` : '')}
+      </div></div>
+  </div>
+  <div class="sec-tabs cv-tab" role="tablist">${TAB.map(([k, l]) => `<button type="button" role="tab" class="sec-tab ${S.mtab === k ? 'on' : ''}" aria-selected="${S.mtab === k}" data-mtab="${k}">${l}</button>`).join('')}</div>
+
+  <div data-pane="profil" class="cv-kolom">
+    ${grup('Contact', baris('Email', surel ? `<a class="link" href="mailto:${esc(d.email)}">${esc(d.email)}</a>` : '') + baris('WhatsApp', hp ? esc(d.phone) : '') + baris('LinkedIn', tautLinkedin(d.linkedin)) + baris('WhatsApp name', wa))}
+    ${grup('Work', teks('Company', m.company) + teks('Job title', m.role) + sama('Industry', 'industry', m.industry, 'industri') + sama('Career stage', 'stage', m.stage, 'jenjang karier') + teks('Experience', ada(m.exp) ? lid(m.exp) : '') + teks('Company size', d.employees) + sama('Enterprise', 'enterprise', m.enterprise, 'kategori'))}
+    ${grup('Community', teks('Nickname', m.nick) + sama('Segment', 'segment', m.segment, 'segmen') + baris('Location', [ada(m.city) ? esc(m.city) : '', ada(m.province) ? same('province', m.province, 'provinsi') : ''].filter(Boolean).join(', ')) + (ORG.product ? sama(`${ORG.product} user`, 'mekari', m.mekari, `status pengguna ${ORG.product}`) : '') + sama('Acquired via', 'acq', m.acq, 'asal akuisisi') + teks('Referred by', d.referral) + teks('Team note', d.team_note))}
+    ${grup('Motivation', baris('Reasons to join', m.motives.length ? `<div class="chips">${chipsSama('motives', m.motives, 'alasan bergabung')}</div>` : '') + baris('Wants to contribute', m.interests.length ? `<div class="chips">${chipsSama('interests', m.interests, 'minat kontribusi', 'tier')}</div>` : '') + teks('Activity request', d.request))}
   </div>
 
-  <div class="grid g4 mt-4">
-    ${kpi({ label: 'Activities attended', value: m.events, ico: 'calendar', color: 'var(--good)', desc: `Kumulatif s/d ${tgl(d.points.cutoff)}${d.missed_events.length ? ` · ${d.missed_events.length} kali mendaftar tapi tidak hadir` : ''}` })}
-    ${kpi({ label: 'WhatsApp messages', value: m.wa, ico: 'chat', desc: `Kumulatif s/d ${tgl(d.points.cutoff)}${d.wa_last ? ` · terakhir ${tgl(d.wa_last)}` : ' · belum pernah kirim pesan'}` })}
-    ${kpi({ label: m.churn ? 'Retention tenure' : 'Member tenure', value: days != null ? fmt(days) : '—', unit: days != null ? 'days' : '', ico: 'heart', color: m.churn ? 'var(--bad)' : null, desc: m.join ? `Mendaftar ${tgl(m.join)}` : '' })}
-    ${kpi({ label: 'Work experience', value: esc(lid(m.exp)), ico: 'star', color: 'var(--warn)', desc: esc(m.stage) })}
+  <div data-pane="aktivitas" class="cv-kolom">
+    <div class="card"><div class="card-head"><div class="card-title">Points breakdown</div></div>
+      ${d.points.total ? `<div id="c-pts" style="height:56px"></div>` : `<div class="empty p-4">${icon('info', 'i')}<p>Belum ada poin.</p></div>`}
+      <dl class="cv-poin"><div><dt>${d.points.events} activity × ${evPts}</dt><dd class="num">${d.points.event_points} pts</dd></div><div><dt>${d.points.wa} pesan × ${msgPts}</dt><dd class="num">${d.points.wa_points} pts</dd></div>${d.points.contrib ? `<div><dt>${d.points.contrib} peran × ${d.points.contrib_each}</dt><dd class="num">${d.points.contrib_points} pts</dd></div>` : ''}<div class="total"><dt>Total</dt><dd class="num">${d.points.total} pts</dd></div></dl>
+      ${d.points_live && d.points_live.total !== d.points.total ? `<p class="kpi-desc">Poin terkini: <b>${fmt(d.points_live.total)}</b> (${esc(d.points_live.tier)}).</p>` : ''}</div>
+    <div class="card"><div class="card-head"><div class="card-title">Points per month</div></div>${d.history.length ? `<div id="c-hist" style="height:220px"></div>` : '<p class="kpi-desc">Belum ada aktivitas tercatat.</p>'}</div>
+    ${d.contributions?.length ? `<div class="card"><div class="card-head"><div class="card-title">Contributor roles (${d.contributions.length})</div></div>${d.contributions.map(c => orangEvent(c.name, 'mic', 'ico-brand', `${tgl(c.date)} · ${esc(c.role)} · +${c.points} pts`, `#/${esc(c.event_link)}`)).join('')}</div>` : ''}
+    <div class="card"><div class="card-head"><div class="card-title">Activities attended (${d.known_events.length})</div></div>
+      ${d.known_events.length ? d.known_events.map(x => orangEvent(x.name, 'check', 'ico-good', `${tgl(x.date)} · ${esc(x.role)}`, x.i != null ? `#/event/${x.i}` : '#/events')).join('') : '<p class="kpi-desc">Belum pernah tercatat hadir.</p>'}</div>
+    ${d.missed_events.length || d.unknown_events.length ? `<div class="card">${d.missed_events.length ? `<div class="card-head"><div class="card-title">Registered but absent (${d.missed_events.length})</div></div>${d.missed_events.map(x => orangEvent(x.name, 'x', 'ico-bad', tgl(x.date), '')).join('')}` : ''}
+      ${d.unknown_events.length ? `<div class="card-head mt-3"><div class="card-title">Attendance not recorded (${d.unknown_events.length})</div></div>${d.unknown_events.map(x => orangEvent(x.name, 'info', '', tgl(x.date), '')).join('')}` : ''}</div>` : ''}
+    ${d.feedback.length ? `<div class="card"><div class="card-head"><div class="card-title">Feedback given (${d.feedback.length})</div></div>${d.feedback.map(f => orangEvent(f.event, 'star', '', `Rating ${f.overall}/5${f.enjoy ? ` · "${esc(f.enjoy.slice(0, 140))}"` : ''}`, '')).join('')}</div>` : ''}
   </div>
 
-  <section class="section">${sectionHead('Points &amp; Activity', `Dihitung dari export WhatsApp dan absensi event, dengan aturan yang sama seperti laporan bulanan. Posisi per ${tgl(d.points.cutoff)}.`)}
-    <div class="grid g3">
-      <div class="card"><div class="card-head"><div><div class="card-title">Points breakdown</div><div class="card-sub">${evPts} poin per event + ${CONTRIB_PTS} poin per peran kontributor + ${msgPts} poin per pesan WA</div></div>${d.rank ? `<span class="chip tier">Rank #${d.rank.pos} of ${d.rank.of}</span>` : ''}</div>
-        ${d.points.total ? `<div id="c-pts" style="height:90px"></div>` : `<div class="empty p-4">${icon('info', 'i')}<p>Belum ada poin: tidak pernah mengirim pesan di grup dan tidak pernah tercatat hadir event.</p></div>`}
-        <dl class="kv kv-split mt-2"><dt>${d.points.events} event × ${evPts}</dt><dd class="num">${d.points.event_points} pts</dd><dt>${d.points.wa} pesan WA × ${msgPts}</dt><dd class="num">${d.points.wa_points} pts</dd>${d.points.contrib ? `<dt>${d.points.contrib} peran kontributor × ${d.points.contrib_each}</dt><dd class="num">${d.points.contrib_points} pts</dd>` : ''}<dt class="c-ink fw-700">Total</dt><dd class="num fw-700">${d.points.total} pts</dd></dl>
-        ${d.points_live && d.points_live.total !== d.points.total ? `<div class="mt-3">${callout(`<strong>Poin terkini: ${fmt(d.points_live.total)} (${esc(d.points_live.tier)}).</strong> Sudah termasuk aktivitas yang dicatat setelah ${tgl(d.points.cutoff)}${d.points_live.contrib ? `, termasuk ${d.points_live.contrib} peran kontributor (+${d.points_live.contrib_points} poin)` : ''}.`, 'good', 'check')}</div>` : ''}
-        ${d.snapshots.length ? `<div class="kpi-desc mt-3">Di laporan: ${d.snapshots.map(x => `${esc(x.label)} ${fmt(x.score)} (${esc(x.tier)})`).join(' · ')}</div>` : ''}</div>
-      <div class="card span2"><div class="card-head"><div><div class="card-title">Points per month</div><div class="card-sub">Poin kumulatif (garis) dan aktivitas bulanan (bar). Garis putus-putus menandakan batas tier.</div></div></div>
-        ${d.history.length ? `<div id="c-hist" style="height:230px"></div>` : '<div class="kpi-desc">Belum ada aktivitas tercatat.</div>'}</div>
-    </div>
-    <div class="grid g2 mt-4">
-      <div class="card"><div class="card-head"><div><div class="card-title">Activities attended (${d.known_events.length})</div><div class="card-sub">Dari tab absensi Master Event</div></div></div>
-        ${d.contributions?.length ? `<div class="card-title mt-1 mb-2">Contributor roles (${d.contributions.length})</div>${d.contributions.map(c => `<a class="mrow" href="#/${esc(c.event_link)}"><span class="kpi-ico ico-brand">${icon('mic')}</span><div class="grow"><div class="fw-700">${esc(c.name)}</div><div class="kpi-desc">${tgl(c.date)} · ${esc(c.role)} · +${c.points} pts</div></div>${icon('right')}</a>`).join('')}<div class="card-title mt-4 mb-2">Activities attended</div>` : ''}
-        ${d.known_events.length ? d.known_events.map(x => `<a class="mrow" href="${x.i != null ? `#/event/${x.i}` : '#/events'}"><span class="kpi-ico ico-good">${icon('check')}</span><div class="grow"><div class="fw-700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)} · ${esc(x.role)}</div></div>${icon('right')}</a>`).join('') : '<div class="kpi-desc">Belum pernah tercatat hadir di event.</div>'}</div>
-      <div class="card"><div class="card-head"><div><div class="card-title">Registered but absent (${d.missed_events.length})</div><div class="card-sub">Kandidat untuk diingatkan di event berikutnya</div></div></div>
-        ${d.missed_events.length ? d.missed_events.map(x => `<div class="mrow cursor-default"><span class="kpi-ico ico-bad">${icon('x')}</span><div class="grow"><div class="fw-700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)} · kolom kehadiran FALSE</div></div></div>`).join('') : '<div class="kpi-desc">Tidak ada.</div>'}
-        ${d.unknown_events.length ? `<div class="card-title mt-4">Attendance not recorded (${d.unknown_events.length})</div><div class="kpi-desc">Terdaftar, tetapi kolom kehadirannya kosong di sheet — tidak dianggap tidak hadir.</div>${d.unknown_events.map(x => `<div class="mrow cursor-default"><span class="kpi-ico">${icon('info')}</span><div class="grow"><div class="fw-700">${esc(x.name)}</div><div class="kpi-desc">${tgl(x.date)}</div></div></div>`).join('')}` : ''}
-        ${d.feedback.length ? `<div class="card-title mt-4">Feedback given (${d.feedback.length})</div>${d.feedback.map(f => `<div class="mrow cursor-default align-start"><span class="kpi-ico">${icon('star')}</span><div class="grow"><div class="fw-700">${esc(f.event)}</div><div class="kpi-desc">Rating ${f.overall}/5${f.enjoy ? ` · "${esc(f.enjoy.slice(0, 140))}"` : ''}</div></div></div>`).join('')}` : ''}</div>
-    </div>
-  </section>
-
-  <div class="grid g-side mt-6">
-    <div class="card"><div class="card-head"><div><h2 class="h2-card">Member Journey</h2><div class="card-sub">Semua kejadian yang tercatat tentang member ini, beserta sumbernya</div></div></div>
-      ${d.timeline.length > 1 ? '' : callout('Hanya registrasi yang tercatat: belum pernah mengirim pesan di grup dan belum pernah mendaftar event.')}
-      <div class="timeline mt-3">${d.timeline.map(x => `<div class="tl ${x.kind}"><div class="tl-date">${x.date ? tgl(x.date) : 'No date'}</div><div class="tl-title">${esc(x.title)}</div><div class="tl-detail">${esc(x.detail)}</div><div class="tl-src">${esc(x.source)}</div></div>`).join('')}</div></div>
-    <div class="stack-4">
-      <div class="card"><div class="card-head"><div><h2 class="h2-card">Included in Metrics</h2><div class="card-sub">Angka komunitas yang ikut dibentuk oleh member ini</div></div></div>
-        ${d.in_metrics.length ? d.in_metrics.map(x => `<a class="mrow" href="#/${esc(x.link)}"><span class="kpi-ico">${icon('trend')}</span><div class="grow"><div class="fw-700">${esc(x.label)}</div><div class="kpi-desc">${esc(x.detail)}</div></div>${icon('right')}</a>`).join('') : '<div class="kpi-desc">Belum masuk ke metrik mana pun yang punya data per orang.</div>'}</div>
-      <div class="card"><div class="card-head"><div><h2 class="h2-card">Follow-up</h2><div class="card-sub">Rekomendasi aksi untuk member ini</div></div></div>
-        ${canEdit() ? `<div class="card flat acard mb-3" style="--p:var(--good)"><div class="fw-700">Kontributor di sebuah event?</div><div class="kpi-desc">Catat perannya (MC, speaker, moderator, dan lainnya). Setiap peran langsung menambah ${CONTRIB_PTS} poin, setara hadir 1 event.</div><button type="button" class="btn" id="mp-contrib">${icon('mic')} Record as contributor</button></div>` : ''}
-        ${m.suggest ? `<div class="card flat acard mb-3" style="--p:var(--brand)"><div class="chips"><span class="chip tier">Activation idea</span><span class="chip">Priority ${esc(PRIORITY_LABEL[m.suggest.priority] || m.suggest.priority)}</span></div><div class="fw-700">${esc(m.suggest.action)}</div><div class="kpi-desc">${m.suggest.reasons.map(esc).join(' · ')}</div>${can('followup') ? `<button type="button" class="btn" data-activate="${m.id}">${icon('plus')} Add to follow-ups</button>` : ''}</div>` : ''}
-        ${d.actions.length ? d.actions.map(a => actionEditor(a)).join('') : (m.suggest ? '' : '<div class="kpi-desc">Tidak ada aksi terbuka.</div>')}</div>
-    </div>
+  <div data-pane="riwayat">
+    <div class="card"><div class="timeline">${d.timeline.map(x => `<div class="tl ${x.kind}"><div class="tl-date">${x.date ? tgl(x.date) : 'No date'}</div><div class="tl-title">${esc(x.title)}</div><div class="tl-detail">${esc(x.detail)}</div></div>`).join('')}</div></div>
   </div>
 
-  <div class="grid g2 mt-4">
-    <div class="card"><div class="card-head"><div><h2 class="h2-card">Profile</h2><div class="card-sub">Klik nilai bergaris untuk melihat member lain yang sama</div></div></div>
-      <dl class="kv">
-        <dt>Company</dt><dd>${esc(m.company || '—')}</dd><dt>Job title</dt><dd>${esc(m.role || '—')}</dd>
-        <dt>Email</dt><dd>${esc(d.email || '—')}</dd><dt>WhatsApp</dt><dd>${esc(d.phone || '—')}</dd>
-        <dt>LinkedIn</dt><dd>${d.linkedin?.startsWith('http') ? `<a class="link" href="${esc(d.linkedin)}" target="_blank" rel="noopener">Open profile</a>` : esc(d.linkedin || '—')}</dd>
-        <dt>Segment</dt><dd>${same('segment', m.segment, 'segmen')}</dd><dt>Industry</dt><dd>${same('industry', m.industry, 'industri')}</dd>
-        <dt>Career stage</dt><dd>${same('stage', m.stage, 'jenjang karier')}</dd><dt>Location</dt><dd>${esc(m.city || '')}${m.city ? ', ' : ''}${same('province', m.province, 'provinsi')}</dd>
-        <dt>Company size</dt><dd>${esc(d.employees || '—')}</dd><dt>Enterprise</dt><dd>${same('enterprise', m.enterprise, 'kategori')}</dd>
-        ${ORG.product ? `<dt>${ORG.product} user</dt><dd>${same('mekari', m.mekari, `status pengguna ${ORG.product}`)}</dd>` : ''}<dt>Acquired via</dt><dd>${same('acq', m.acq, 'asal akuisisi')}</dd>
-        <dt>Team note</dt><dd>${esc(d.team_note || '—')}</dd>
-        <dt>WhatsApp name</dt><dd>${Object.keys(d.contacts || {}).length ? Object.entries(d.contacts).map(([k, v]) => `${esc(k)} <span class="muted">· ${v} pesan</span>`).join('<br>') : '<span class="muted">Tidak pernah mengirim pesan</span>'}</dd>
-      </dl></div>
-    <div class="card"><div class="card-head"><div><h2 class="h2-card">Motivation &amp; Interests</h2><div class="card-sub">Jawaban member saat mendaftar</div></div></div>
-      <div class="kpi-desc mb-2">Reasons to join</div><div class="chips">${m.motives.map(x => `<button type="button" class="chip cursor-pointer" data-same='${esc(JSON.stringify(['motives', x]))}' data-label="alasan bergabung">${esc(lid(x))}</button>`).join('') || '—'}</div>
-      <div class="kpi-desc mt-4 mb-2">Wants to contribute as</div><div class="chips">${m.interests.map(x => `<button type="button" class="chip tier cursor-pointer" data-same='${esc(JSON.stringify(['interests', x]))}' data-label="minat kontribusi">${esc(lid(x))}</button>`).join('') || '—'}</div>
-      <div class="kpi-desc mt-4 mb-1">Activity request</div><div>${esc(d.request || '—')}</div>
-      <div class="kpi-desc mt-4 mb-1">Referred by</div><div>${esc(d.referral || '—')}</div></div>
-  </div>
-
-  ${d.similar.length ? `<section class="section">${sectionHead('Similar Members', `Segmen ${esc(m.segment)} dengan jenjang karier ${esc(m.stage)}.`)}<div class="grid g3">${d.similar.map(memberCard).join('')}</div></section>` : ''}
-
-  <section class="section">${sectionHead('Data Sources for This Profile', 'Dari mana setiap informasi tentang member ini berasal, dan bagaimana namanya dicocokkan.')}
-    ${d.mentions.length ? table([{ t: 'Mentioned as' }, { t: 'Context' }, { t: 'Source' }, { t: 'Match method' }], d.mentions.map(x => [esc(x.name), esc({ tier: 'Monthly tier', churn: 'Churn list', contributor: 'Activity contributor', top10_aug: 'Top 10 (August)' }[x.kind] || x.kind), esc(`${x.source} · ${x.ref}`), x.weak ? `<span class="chip warn">${esc(x.method)}</span>` : esc(x.method)]))
-      : callout('Profil ini bersumber dari 2 Google Spreadsheets (Database Member &amp; Master Event) dan export chat WhatsApp.')}
-  </section>`;
-  bindActionEditors(view);
+  <div data-pane="followup" class="cv-kolom">
+    <div class="card"><div class="card-head"><div class="card-title">Follow-up</div></div>
+      ${m.suggest ? `<div class="card flat acard mb-3" style="--p:var(--brand)"><div class="chips"><span class="chip tier">Activation idea</span><span class="chip">Priority ${esc(PRIORITY_LABEL[m.suggest.priority] || m.suggest.priority)}</span></div><div class="fw-700">${esc(m.suggest.action)}</div><div class="kpi-desc">${m.suggest.reasons.map(esc).join(' · ')}</div>${can('followup') ? `<button type="button" class="btn" data-activate="${m.id}">${icon('plus')} Add to follow-ups</button>` : ''}</div>` : ''}
+      ${d.actions.length ? d.actions.map(a => actionEditor(a)).join('') : (m.suggest ? '' : '<p class="kpi-desc">Tidak ada aksi terbuka.</p>')}</div>
+    ${canEdit() ? `<div class="card"><div class="card-head"><div><div class="card-title">Contributor di sebuah activity?</div><div class="card-sub">Setiap peran menambah ${CONTRIB_PTS} poin, setara hadir 1 activity.</div></div></div><button type="button" class="btn w-full" id="mp-contrib">${icon('mic')} Record as contributor</button></div>` : ''}
+  </div>`;
+    bindActionEditors(view);
   if ($('#mp-contrib')) $('#mp-contrib').onclick = () => openContributorModal({ memberId: m.id, onDone: () => route() });
   const t = T();
   if (d.points.total) mountChart($('#c-pts'), baseOpt({ grid: { left: 0, right: 0, top: 8, bottom: 8 }, xAxis: { type: 'value', show: false, max: d.points.total }, yAxis: { type: 'category', show: false, data: [''] },
     tooltip: richTooltip(p => ttHead(p.seriesName, `${p.value} poin`, [`${d.points.events} event × ${evPts} poin`, `${d.points.wa} pesan × ${msgPts} poin`, `${d.points.contrib} peran × ${d.points.contrib_each} poin`][p.seriesIndex]) + '</div>'),
-    series: [{ name: 'From activities', type: 'bar', stack: 'p', barWidth: 34, itemStyle: { color: t.good, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, color: '#fff', fontWeight: 700, formatter: 'Event {c}' }, data: [d.points.event_points] },
-      { name: 'From WA messages', type: 'bar', stack: 'p', itemStyle: { color: t.brand, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, color: '#fff', fontWeight: 700, formatter: 'WA {c}' }, data: [d.points.wa_points] },
-      ...(d.points.contrib_points ? [{ name: 'From contributor roles', type: 'bar', stack: 'p', itemStyle: { color: t.warn, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, color: '#fff', fontWeight: 700, formatter: 'Contributor {c}' }, data: [d.points.contrib_points] }] : [])] }));
+    series: [{ name: 'From activities', type: 'bar', stack: 'p', barWidth: 34, itemStyle: { color: t.good, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: d.points.event_points / d.points.total > .2, color: '#fff', fontWeight: 700, formatter: 'Event {c}' }, data: [d.points.event_points] },
+      { name: 'From WA messages', type: 'bar', stack: 'p', itemStyle: { color: t.brand, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: d.points.wa_points / d.points.total > .2, color: '#fff', fontWeight: 700, formatter: 'WA {c}' }, data: [d.points.wa_points] },
+      ...(d.points.contrib_points ? [{ name: 'From contributor roles', type: 'bar', stack: 'p', itemStyle: { color: t.warn, borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: d.points.contrib_points / d.points.total > .3, color: '#fff', fontWeight: 700, formatter: 'Contributor {c}' }, data: [d.points.contrib_points] }] : [])] }));
   if (d.history.length) {
     const H = d.history, maxP = Math.max(...H.map(h => h.score), TIER_MIN.Engaged || 80);
     const marks = [...TIERS].reverse().filter(nm => TIER_MIN[nm] > 0 && TIER_MIN[nm] <= maxP * 1.15).map(nm => [nm, TIER_MIN[nm]]);
@@ -1275,6 +1346,13 @@ async function pageMember(view, id) {
         { name: 'Cumulative points', type: 'line', symbolSize: 7, lineStyle: { width: 2, color: t.brand }, itemStyle: { color: t.brand }, data: H.map(h => h.score),
           markLine: { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: t.line2 }, label: { formatter: p => p.name, color: t.muted, fontSize: 10 }, data: marks.map(([n, v]) => ({ name: n, yAxis: v })) } }] }));
   }
+  const pane = () => {
+    $$('[data-pane]', view).forEach(p => { p.hidden = p.dataset.pane !== S.mtab; });
+    $$('[data-mtab]', view).forEach(b => { const on = b.dataset.mtab === S.mtab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    CHARTS.forEach(c => { try { c.resize(); } catch (e) { } });
+  };
+  $$('[data-mtab]', view).forEach(b => b.onclick = () => { S.mtab = b.dataset.mtab; pane(); });
+  pane();
 }
 
 function actionEditor(a) {
@@ -1345,8 +1423,7 @@ async function pageTiers(view) {
     ${sectionHead('Champions &amp; Contributors', 'Member dengan kontribusi tertinggi bulan ini.')}
     <div class="grid g4">${r.top_members.filter(t => t.id).map(t => memberCard({ ...(S.byId[t.id] || {}), id: t.id, name: t.name, segment: t.segment, tier: t.tier, score: t.score, events: t.events, wa: t.wa })).join('')}</div>
   </section>
-  <section class="section">${sectionHead('Key Takeaways', 'Ringkasan insight dan rekomendasi tindak lanjut.')}
-    <div class="grid g2">${noteCard('Tier Summary', r.tier_note_html)}${noteCard('Action Recommendations', r.candidate_note_html, 'warn', 'spark')}</div></section>`;
+  `;
   tierChart($('#c-tiers'), r, ms);
 }
 function nearCard(x, target, lo) {
@@ -1379,8 +1456,7 @@ async function pageSegments(view) {
   ${o.mekari_users ? `<section class="section">${sectionHead('Business Profile by Segment', `Seberapa dekat member dengan ekosistem ${ORG.product}. Sumber: Google Form registrasi member.`)}
     <div class="grid g2"><div class="card"><div class="card-head"><div><div class="card-title">${ORG.product} product users</div><div class="card-sub">Jumlah member dan penambahan bulan ini</div></div></div><div id="c-mekari" class="chart short"></div></div>
     <div class="card"><div class="card-head"><div><div class="card-title">Enterprise / C-level</div><div class="card-sub">Member dari perusahaan enterprise atau jabatan C-level</div></div></div><div id="c-ent" class="chart short"></div></div></div></section>` : ''}
-  ${segmentIndicators(ms, r)}
-  <section class="section">${sectionHead('Notes', '')}${noteCard('Segment Summary', r.segment_note)}</section>`;
+  ${segmentIndicators(ms, r)}`;
   bindSegmentIndicators(ms, r);
   const t = T();
   const peopleFor = (metric, seg) => { const K = known(ms, seg); return { event_pct: K.ev1, wa_pct: K.wa, engaged_pct: K.engaged, silent_pct: K.noev }[metric] || []; };
@@ -1390,15 +1466,20 @@ async function pageSegments(view) {
     const list = peopleFor(metric, segName);
     return segKeys[`${metric}|${segName}`] ||= group(`${segName} · ${label}`, `${val}% dari ${s.now} member aktif`, list);
   };
+  const sempit = innerWidth < 700;
+  if (sempit) $('#c-seg').style.height = `${metrics.length * (SEGMENTS.length * 20 + 24) + 16}px`;
+  const persen = { max: 100, axisLabel: { formatter: '{value}%', color: t.muted } };
   mountChart($('#c-seg'), baseOpt({
+    grid: { left: 8, right: sempit ? 48 : 24, top: sempit ? 8 : 24, bottom: 8, containLabel: true },
     tooltip: richTooltip(p => {
       const [metric, label] = metrics[p.dataIndex], s = r.segments.find(x => x.name === p.seriesName) || { now: 0 }, n = Math.round(s.now * p.value / 100);
       const list = peopleFor(metric, p.seriesName);
       const k = segGroup(metric, label, p.seriesName, p.value);
       return ttHead(`${p.seriesName} · ${label}`, `${p.value}%`, `Sekitar ${n} dari ${s.now} member aktif`) + ttMembers(list, k, { total: n }) + '</div>';
     }),
-    xAxis: axisCat(metrics.map(x => x[1])), yAxis: axisVal({ max: 100, axisLabel: { formatter: '{value}%', color: t.muted } }),
-    series: SEGMENTS.map(seg => ({ name: seg, type: 'bar', barGap: '12%', barMaxWidth: 40, itemStyle: { color: t.seg[seg], borderRadius: [4, 4, 0, 0] }, label: { show: true, position: 'top', formatter: '{c}%', color: t.ink2, fontWeight: 700, fontSize: 11 }, data: metrics.map(([k]) => r.segments.find(s => s.name === seg)?.[k] ?? 0) })),
+    xAxis: sempit ? axisVal({ ...persen, show: false }) : axisCat(metrics.map(x => x[1])),
+    yAxis: sempit ? axisCat(metrics.map(x => x[1]), { inverse: true, axisLabel: { color: t.ink2, fontSize: 12, fontWeight: 600, width: 96, overflow: 'break' } }) : axisVal(persen),
+    series: SEGMENTS.map(seg => ({ name: seg, type: 'bar', barGap: '12%', barMaxWidth: sempit ? 14 : 40, itemStyle: { color: t.seg[seg], borderRadius: sempit ? [0, 4, 4, 0] : [4, 4, 0, 0] }, label: { show: true, position: sempit ? 'right' : 'top', formatter: '{c}%', color: t.ink2, fontWeight: 700, fontSize: 11 }, data: metrics.map(([k]) => r.segments.find(s => s.name === seg)?.[k] ?? 0) })),
   }), p => { if (!admin()) return; const [metric, label] = metrics[p.dataIndex]; openDrawer(GROUPS[segGroup(metric, label, p.seriesName, p.value)]); });
   if (o.mekari_users) {
     const named = (el, title, data, pick, note) => {
@@ -1494,7 +1575,7 @@ async function pageEventTypes(view) {
       ${table([{ t: 'Metric' }, ...kinds.map(k => ({ t: KIND_LABEL[k], r: true }))], Object.keys(stats[0]).map(m => [m, ...stats.map(x => x[m])]))}</section>
     <section class="section">${sectionHead('All Events', 'Terbaru di atas.', `<select class="select" id="tf-kind" aria-label="Filter by category">${[['all', 'All categories'], ['public', 'Public'], ['private', 'Private'], ['none', 'Uncategorized']].map(([v, l]) => `<option value="${v}" ${TF.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
       ${shown.length ? table([{ t: 'Event' }, { t: 'Date' }, { t: 'Registrants', r: true }, { t: 'Attended', r: true }, { t: 'Member', r: true }, { t: 'Category' }],
-        shown.map(e => [`<b>${esc(e.name)}</b><div class="kpi-desc">${esc(e.source)}</div>`, e.date ? tgl(e.date) : '—', fmt(e.registrants), e.attended === null ? '—' : fmt(e.attended), e.rows ? `${Math.round(e.member_rows / e.rows * 100)}%` : '—', kindSelect(e, d.can_write)]))
+        shown.map(e => [`<b>${esc(e.name)}</b><div class="kpi-desc">${esc(e.source)}</div>`, e.date ? tgl(e.date) : '—', fmt(e.registrants), e.attended === null ? '—' : fmt(e.attended), e.rows ? `${Math.round(e.member_rows / e.rows * 100)}%` : '—', kindSelect(e, d.can_write)]), { stack: true })
         : empty('No events in this category', 'Ubah filter kategori di atas.')}</section>`;
     $('#tf-kind').onchange = ev => { TF.kind = ev.target.value; draw(list); };
     bindKinds(async () => { const y = scrollY; draw((await eventTypes()).events); scrollTo(0, y); });
@@ -1550,7 +1631,7 @@ function reportBody(d) {
   const none = (title, text) => `<div class="card">${empty(title, text)}</div>`;
   const out = [];
 
-  out.push(sec('rp-key', `Key Metrics · ${esc(d.label)}`, esc(k.source || ''), k.eligible == null && k.existing == null && k.churned == null
+  out.push(sec('rp-key', `Key Metrics · ${esc(d.label)}`, '', k.eligible == null && k.existing == null && k.churned == null
     ? none('No key metrics yet', d.can_edit ? 'Isi Eligible, Existing, dan Churned di panel isian.' : 'Belum diisi tim.')
     : `<div class="grid g4">${[
       ['Eligible registrants', fmt(k.eligible), 'users', 'Lolos seleksi'], ['Total existing members', fmt(k.existing), 'check', 'Masih aktif'],
@@ -1831,13 +1912,12 @@ async function pageEvents(view) {
     <div class="card"><div id="c-ev" class="chart tall"></div><div class="legend"><span><i style="background:${T().tier[3]}"></i>Registrants</span><span><i style="background:${T().brand}"></i>Attended</span></div></div></section>
   <section class="section">${sectionHead('Attendance Rate per Activity', 'Persentase pendaftar yang benar-benar hadir.')}
     <div class="card"><div id="c-sr" class="chart short"></div></div></section>
-  ${fb.length ? `<section class="section">${sectionHead('Participant Feedback', 'Rata-rata penilaian peserta (skala 1–5) untuk event bulan ini.')}<div class="card"><div id="c-fb" class="chart"></div><div class="legend">${fb.map((e, i) => `<span><i style="background:${['var(--seg-mkt)', 'var(--seg-hr)', 'var(--seg-bo)'][i % 3]}"></i>${esc(e.name)} (${e.feedback.n} responden)</span>`).join('')}</div></div><p class="kpi-desc mt-2">${esc(ev.feedback_note)}</p></section>` : ''}
+  ${fb.length ? `<section class="section">${sectionHead('Participant Feedback', 'Rata-rata penilaian peserta (skala 1–5) untuk event bulan ini.')}<div class="card"><div id="c-fb" class="chart"></div><div class="legend">${fb.map((e, i) => `<span><i style="background:${['var(--seg-mkt)', 'var(--seg-hr)', 'var(--seg-bo)'][i % 3]}"></i>${esc(e.name)} (${e.feedback.n} responden)</span>`).join('')}</div></div></section>` : ''}
   ${!SE && admin() && ev.later?.length ? `<section class="section">${sectionHead('Activities After the Report Period', 'Pendaftaran yang sudah masuk di sheet Master Event untuk event setelah periode laporan. Belum masuk hitungan poin periode ini.')}<div class="grid g3">${ev.later.map(x => { const ms = x.registrants.filter(r => r.id).map(r => S.byId[r.id]).filter(Boolean); return `<div class="card"><div class="card-head"><div><div class="card-title">${esc(x.name)}</div><div class="card-sub">${tgl(x.date)}</div></div><span class="kpi-ico">${icon('calendar')}</span></div><div class="fs-22 fw-700 num has-pop" ${pop(x.name, `${x.rows} registrants`, 'Member yang sudah mendaftar.', ms)}>${x.rows} <small class="muted fs-13">registrants</small></div><div class="kpi-desc">${ms.length} di antaranya member ${ORG.short}</div></div>`; }).join('')}</div></section>` : ''}
-  <section class="section">${sectionHead('All Activities', 'Diurutkan dari yang terbaru.')}<div class="grid g3">${[...E].reverse().map(eventCard).join('')}</div></section>
-  <section class="section">${sectionHead('Notes', '')}<div class="grid g2">${noteCard('Attendance Notes', ev.event_note)}${noteCard('Participant Interest', ev.interest_note_html, 'warn', 'spark')}</div></section>`;
+  <section class="section">${sectionHead('All Activities', 'Diurutkan dari yang terbaru.')}<div class="grid g3">${[...E].reverse().map(eventCard).join('')}</div></section>`;
   bindAdd(); bindSheetNow();
   const t = T();
-  const labels = E.map(e => tgl(e.date));
+  const labels = E.map(e => (innerWidth < 700 ? tgl(e.date).replace(/ \d{4}$/, '') : tgl(e.date)));
   const evKeys = {};
   const evTip = richTooltip(ps => {
     const e = E[(Array.isArray(ps) ? ps[0] : ps).dataIndex];
@@ -1872,8 +1952,7 @@ async function pageEvent(view, i) {
   const hadir = eventPeople(e, 'hadir'), tidak = eventPeople(e, 'tidak');
   const noCol = R.length && R.every(r => r.attended === null);
   view.innerHTML = `
-  <a class="link" href="#/events">${icon('back')} All activities</a>
-  <div class="page-head mt-3"><div><div class="eyebrow">${tgl(e.actual_date || e.date)}</div><h1>${esc(e.name)}</h1>${admin() && e.definition ? `<p class="lead">Kehadiran dihitung dari: ${esc(e.definition)}.</p>` : ''}</div>${eventInfo(e)}</div>
+  <div class="page-head"><div><div class="eyebrow">${tgl(e.actual_date || e.date)}</div><h1>${esc(e.name)} ${eventInfo(e)}</h1></div></div>
   <div class="grid g4">
     ${kpi({ label: 'Registrants', value: e.reg, ico: 'users', desc: admin() && R.length ? `${mem(R).length} member · ${non(R).length} non-member di sheet` : '', pop: pop('Registrants', e.reg, 'Member yang mendaftar.', eventPeople(e, 'semua'), mem(R).length || undefined) })}
     ${kpi({ label: 'Attended', value: e.att, ico: 'check', color: 'var(--good)', desc: admin() && R.length ? `${mem(came).length} member · ${non(came).length} non-member` : '', pop: pop('Attended', e.att, 'Member yang tercatat hadir.', hadir, mem(came).length || undefined) })}
@@ -1881,7 +1960,6 @@ async function pageEvent(view, i) {
     ${kpi({ label: 'Attendance rate', value: `${Math.round(sr)}%`, ico: 'target', color: 'var(--warn)', extra: `<div class="mt-3">${bar(sr, 100, 'var(--warn)')}</div>` })}
   </div>
   ${e.date_note ? `<div class="mt-4">${callout(`<strong>Tanggal dikoreksi menjadi ${tgl(e.actual_date)}.</strong> ${esc(e.date_note)}`, 'warn', 'alert')}</div>` : ''}
-  ${admin() && e.qualified != null ? `<div class="mt-4">${callout(`<strong>Definisi hadir di laporan berbeda untuk event ini.</strong> Laporan menghitung ${e.att} orang berdasarkan kolom <em>Qualified</em>, sedangkan kolom kehadiran di sheet mencatat ${e.strict_attended} orang yang benar-benar hadir. Poin member mengikuti definisi laporan agar angkanya sama.`, 'warn', 'alert')}</div>` : ''}
   ${e.feedback || e.responses?.length ? `<section class="section">${sectionHead('Participant Feedback', `${e.responses?.length || e.feedback.n} responden · skala 1–5`)}<div class="grid grid-5">${FB_ASPECTS.map(([k, l]) => { const vals = (e.responses || []).map(x => x[k]).filter(v => v != null); const v = vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : e.feedback?.[k]; return `<div class="card"><div class="kpi-desc">${l}</div><div class="kpi-value num mt-2">${v ?? '—'}<small>/ 5</small></div>${bar(v || 0, 5, 'var(--good)')}</div>`; }).join('')}</div>
     ${e.responses?.some(x => x.enjoy || x.improve) ? `<div class="grid g2 mt-4"><div class="card"><div class="card-title">Liked most</div>${e.responses.filter(x => x.enjoy).slice(0, 8).map(x => `<div class="mrow cursor-default align-start"><span class="kpi-ico">${icon('heart')}</span><div class="grow"><div class="kpi-desc c-ink2">"${esc(x.enjoy.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div>
       <div class="card"><div class="card-title">Suggestions to improve</div>${e.responses.filter(x => x.improve).slice(0, 8).map(x => `<div class="mrow cursor-default align-start"><span class="kpi-ico">${icon('spark')}</span><div class="grow"><div class="kpi-desc c-ink2">"${esc(x.improve.slice(0, 220))}"</div>${admin() && x.name ? `<div class="kpi-desc">${x.id ? `<a class="link" href="#/member/${x.id}">${esc(x.name)}</a>` : esc(x.name)}</div>` : ''}</div></div>`).join('')}</div></div>` : ''}</section>` : ''}
@@ -2256,8 +2334,7 @@ async function pageAppEvent(view, id) {
     const ck = d.checklist;
     const loc = e.location && /^https?:\/\//.test(e.location) ? `<a class="link" href="${esc(e.location)}" target="_blank" rel="noopener">Open link</a>` : esc(e.location || '—');
     view.innerHTML = `
-    <a class="link" href="#/events">${icon('back')} All activities</a>
-    <div class="page-head mt-3"><div><div class="eyebrow">${e.date ? tgl(e.date) : 'Date not set'}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div><h1>${esc(e.name)}</h1>
+    <div class="page-head"><div><div class="eyebrow">${e.date ? tgl(e.date) : 'Date not set'}${e.time ? ` · ${esc(e.time)}` : ''}${e.format ? ` · ${esc(e.format)}` : ''}</div><h1>${esc(e.name)}</h1>
       <div class="chips mt-3">${statusChip(e.status)}${e.segment ? `<span class="chip">${e.segment === 'Semua segmen' ? 'All segments' : esc(e.segment)}</span>` : ''}${e.pic ? `<span class="chip">PIC: ${esc(e.pic)}</span>` : ''}</div>
       ${e.description ? `<p class="lead mt-3">${esc(e.description)}</p>` : ''}</div>
       ${W ? `<div class="head-actions"><button class="btn ghost" id="ae-edit">Edit info</button><button class="btn ghost" id="ae-del">Delete activity</button></div>` : ''}</div>
@@ -2392,10 +2469,12 @@ function crmList(box, d, section, rows, { title, desc, segFilter = true, empty: 
   const owners = [...new Set([...TEAM, ...Object.values(F).map(x => x.owner).filter(Boolean)])];
   box.innerHTML = `${sectionHead(title, desc)}
     <div class="toolbar"><input class="input search" data-f="q" aria-label="Search follow-ups" placeholder="Search name, company, email…" value="${esc(CRM.q)}">
-      ${segFilter ? `<select class="select" data-f="seg" aria-label="Filter by segment"><option value="">All segments</option>${SEGMENTS.map(x => `<option value="${esc(x)}" ${CRM.seg === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>` : ''}
-      <select class="select" data-f="status" aria-label="Filter by status"><option value="">All statuses</option>${d.statuses.map(x => `<option value="${esc(x)}" ${CRM.status === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
-      <select class="select" data-f="owner" aria-label="Filter by PIC"><option value="">All PIC</option><option value="-" ${CRM.owner === '-' ? 'selected' : ''}>No PIC yet</option>${owners.map(x => `<option value="${esc(x)}" ${CRM.owner === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
-      <button class="btn ghost" type="button" data-export>${icon('download')} Export CSV</button></div>
+      ${filterBox([
+        ...(segFilter ? [fld('Segment', `<select class="select" data-f="seg"><option value="">All segments</option>${SEGMENTS.map(x => `<option value="${esc(x)}" ${CRM.seg === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`)] : []),
+        fld('Status', `<select class="select" data-f="status"><option value="">All statuses</option>${d.statuses.map(x => `<option value="${esc(x)}" ${CRM.status === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`),
+        fld('PIC', `<select class="select" data-f="owner"><option value="">All PIC</option><option value="-" ${CRM.owner === '-' ? 'selected' : ''}>No PIC yet</option>${owners.map(x => `<option value="${esc(x)}" ${CRM.owner === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`),
+      ])}
+      <button class="btn ghost cv-ikon" type="button" data-export aria-label="Export CSV" data-tip="Export CSV">${icon('download')}</button></div>
     <div class="kpi-desc mb-3" data-count></div><div data-list></div>
     <div class="text-center mt-4"><button class="btn ghost" type="button" data-more>Show more</button></div>
     <datalist id="team-dl">${owners.map(x => `<option value="${esc(x)}">`).join('')}</datalist>`;
@@ -2444,7 +2523,7 @@ const memberRowOf = (d, id, key, context, plain) => { const m = S.byId[id]; cons
 async function pageActions(view, arg) {
   await members();
   const d = await api('/api/crm');
-  const sub = list => `<div class="sec-tabs sub">${list.map(t => `<a class="sec-tab ${t.id === CRM.sub ? 'on' : ''}" href="#/actions/engagement" data-sub="${t.id}">${esc(t.label)}<span class="count">${t.count}</span></a>`).join('')}</div>`;
+  const sub = list => `<label class="fld cv-pilih"><span>List</span><select class="select" data-sub-pilih>${list.map(t => `<option value="${t.id}" ${t.id === CRM.sub ? 'selected' : ''}>${esc(t.label)} (${t.count})</option>`).join('')}</select></label>`;
   const engagement = box => {
     const lists = {
       inactive: d.inactive.map(x => memberRowOf(d, x.id, `member:${x.id}:inactive`, `<b>${esc(x.suggest.action)}</b><div class="kpi-desc mt-1">${x.suggest.reasons.map(esc).join(' · ')}</div><div class="crm-chips"><span class="chip ${x.suggest.priority === 'Tinggi' ? 'bad' : x.suggest.priority === 'Sedang' ? 'warn' : ''}">Priority ${esc(PRIORITY_LABEL[x.suggest.priority] || x.suggest.priority)}</span></div>`, x.suggest.action)).filter(Boolean),
@@ -2454,8 +2533,8 @@ async function pageActions(view, arg) {
     const tabs = [{ id: 'inactive', label: 'Inactive members', count: lists.inactive.length }, { id: 'levelup', label: 'Level-up candidates', count: lists.levelup.length }, { id: 'winback', label: 'Win-back (churned)', count: lists.winback.length }];
     if (!lists[CRM.sub]) CRM.sub = 'inactive';
     const desc = { inactive: 'Member yang belum pernah aktif (tidak pernah kirim pesan WA & tidak pernah hadir activity), dengan saran langkah dari jawaban registrasinya.', levelup: `Member yang kurang ≤ ${20} poin untuk naik ke tier berikutnya. Satu kali hadir activity atau satu peran kontributor sudah cukup.`, winback: 'Member yang tercatat keluar dari komunitas. Hubungi untuk tahu alasannya dan peluang kembali.' };
-    box.innerHTML = `${sub(tabs)}<div id="eng-body"></div>`;
-    $$('[data-sub]', box).forEach(a => a.onclick = e => { e.preventDefault(); CRM.sub = a.dataset.sub; CRM.limit = 25; engagement(box); });
+    box.innerHTML = `<div class="cv-eng">${sub(tabs)}<div id="eng-body"></div></div>`;
+    $('[data-sub-pilih]', box).onchange = e => { CRM.sub = e.target.value; CRM.limit = 25; engagement(box); };
     crmList($('#eng-body', box), d, 'engagement', lists[CRM.sub], { title: tabs.find(t => t.id === CRM.sub).label, desc: desc[CRM.sub] });
   };
   const leads = box => crmList(box, d, 'leads', d.leads.map(x => ({ key: x.key, name: x.name, email: x.email, phone: x.phone, company: x.company,
@@ -2493,12 +2572,12 @@ function broadcast(box, d) {
   if (!AUD.some(a => a[0] === CRM.aud)) CRM.aud = AUD[0][0];
   const fill = (tpl, r) => tpl.replace(/\{name\}/g, r.name || '').replace(/\{nickname\}/g, r.nick || (r.name || '').split(' ')[0]).replace(/\{first_name\}/g, (r.name || '').split(' ')[0]).replace(/\{company\}/g, r.company || '');
   box.innerHTML = `${sectionHead('Broadcast', 'Pilih audiens dan tulis pesan untuk kirim email atau ekspor daftar penerima.')}
-    <div class="grid g-side"><div class="card"><div class="toolbar"><select class="select" id="bc-aud" aria-label="Audience">${AUD.map(a => `<option value="${esc(a[0])}" ${a[0] === CRM.aud ? 'selected' : ''}>${esc(a[1])}</option>`).join('')}</select></div>
-      <label class="fld"><span>Email subject</span><input class="input" id="bc-subj" value="${esc(CRM.subj || `Kabar dari ${ORG.name}`)}"></label>
+    <div class="grid g-side"><div class="card">${fld('Audience', `<select class="select" id="bc-aud">${AUD.map(a => `<option value="${esc(a[0])}" ${a[0] === CRM.aud ? 'selected' : ''}>${esc(a[1])}</option>`).join('')}</select>`)}
+      <label class="fld mt-3"><span>Email subject</span><input class="input" id="bc-subj" value="${esc(CRM.subj || `Kabar dari ${ORG.name}`)}"></label>
       <label class="fld mt-3"><span>Message</span><textarea class="input" id="bc-tpl" rows="6">${esc(CRM.tpl)}</textarea></label>
       <div class="kpi-desc mt-2">Preview untuk penerima pertama:</div><div class="quote" id="bc-prev"></div></div>
       <div class="card"><div class="card-title">Send &amp; Export</div><div class="kpi-desc mt-2 mb-4" id="bc-count"></div>
-        <div class="head-actions row-wrap">${d.can_followup ? (d.mail_ready ? '<button class="btn" type="button" id="bc-mail">Send Email</button>' : '<button class="btn" type="button" disabled data-tip="Email pengirim sedang disiapkan">Send Email</button>') : ''}<button class="btn ghost" type="button" id="bc-csv">${icon('download')} Export CSV</button><button class="btn ghost" type="button" id="bc-copy">Copy messages</button></div>
+        <div class="cv-aksi">${d.can_followup ? (d.mail_ready ? '<button class="btn" type="button" id="bc-mail">Send Email</button>' : '<button class="btn" type="button" disabled data-tip="Email pengirim sedang disiapkan">Send Email</button>') : ''}<button class="btn ghost" type="button" id="bc-csv">${icon('download')} Export CSV</button><button class="btn ghost" type="button" id="bc-copy">Copy messages</button></div>
         <p class="kpi-desc mt-3">Email dikirim otomatis dari <b>info@communiverse.id</b>.</p></div></div>
     <div class="toolbar mt-5"><input class="input search" id="bc-q" aria-label="Search recipients" placeholder="Search recipients…" value="${esc(CRM.bcQ || '')}"></div>
     <div id="bc-list" class="mt-3"></div>
@@ -2596,6 +2675,16 @@ function sourceCards(c) {
   const card = (ico, title, text) => `<div class="card"><span class="kpi-ico">${icon(ico)}</span><h3 class="mt-3">${title}</h3><p class="kpi-desc">${text}</p></div>`;
   const o = S.meta.org;
   return `<div class="grid g3">${card('file', 'Members', `${fmt(c.eligible)} member aktif di database.`)}${card('chat', 'WhatsApp', `Grup: ${ORG.groups.map(g => esc(ORG.group_label[g] || g)).join(', ')}.`)}${card('calendar', 'Data period', o.data_until ? `Data sampai ${tgl(o.data_until)}.` : 'Belum ada data.')}</div>`;
+}
+
+// KULA: member dan event datang sendiri dari Google Sheets; hanya chat yang masih diunggah manual
+function chatSection(newest = {}) {
+  const last = ORG.groups.map(g => `${esc(ORG.group_label[g] || g)}: <b>${newest[g] ? tgl(newest[g]) : 'belum ada'}</b>`).join(' · ');
+  return `<section class="section">${sectionHead('Upload WhatsApp Export', 'Export chat satu grup dari WhatsApp (tanpa media, .txt atau .zip), pilih grupnya, lalu pilih filenya. Lakukan untuk keempat grup pada hari yang sama: batas data baru maju setelah keempatnya diunggah. Mengunggah ulang tidak menggandakan pesan.')}
+    <div class="card"><p class="kpi-desc">Chat terakhir di aplikasi. ${last}</p>
+      <div class="grid g2 mt-3"><label class="fld">Group<select class="select" id="imp-group">${ORG.groups.map(g => `<option value="${esc(g)}">${esc(ORG.group_label[g] || g)}</option>`).join('')}</select></label>
+      <label class="fld">File export<input type="file" accept=".txt,.zip" data-imp="whatsapp" class="input"></label></div></div>
+    <div id="imp-result" class="mt-3"></div></section>`;
 }
 
 function importSection() {
@@ -2703,10 +2792,11 @@ async function pageData(view) {
     </div>
     ${table([{ t: 'Name in source' }, { t: 'Context' }, { t: 'Source' }, { t: 'Match method' }, { t: 'Member' }], q.links.map(x => [esc(x.name), esc({ tier: 'Tier', churn: 'Churn', contributor: 'Kontributor', top10_aug: 'Top 10 Agu' }[x.kind] || x.kind), `<span class="small">${esc(x.source)}</span>`, `<span class="chip ${METHOD_CHIP[x.method] || ''}">${esc(x.method_label)}</span>`, x.linked.map(l => `<a class="link" href="#/member/${l.id}">${esc(l.name)}</a>`).join(', ') || '—']))}
   </section>`/*>own*/ : ''}
-  ${can('import') && !KULA ? importSection() : ''}<section class="section">${sectionHead('Audit Trail', 'Riwayat sinkronisasi, import, dan perubahan yang dilakukan di aplikasi.')}
+  ${can('import') ? (KULA ? chatSection(q.validation.wa_newest) : importSection()) : ''}<section class="section">${sectionHead('Audit Trail', 'Riwayat sinkronisasi, import, dan perubahan yang dilakukan di aplikasi.')}
     ${table([{ t: 'Time' }, { t: 'By' }, { t: 'Action' }, { t: 'Detail' }], q.audit.slice(0, 30).map(a => [esc(a.created_at.replace('T', ' ')), esc(a.actor), esc(a.action), `<span class="small muted">${esc(a.details_json)}</span>`]))}
   </section>`;
-  if (can('import') && !KULA) { bindImports(view); bindSheets(view); }
+  if (can('import')) bindImports(view);
+  if (can('import') && !KULA) bindSheets(view);
 }
 
 // =====================================================================
@@ -2727,9 +2817,9 @@ const TIER_SYSTEM = () => `<section class="section">${sectionHead('2. Points &am
       [tierChip('Passive'), tierRange('Passive'), 'Belum atau jarang terlibat.']])}</div>
   </section>`;
 async function pageMethod(view) {
-  setCrumbs([['Methodology & Notes', '#/method']]);
+  setCrumbs([['Methodology', '#/method']]);
   if (!can('methodology')) {   // Communiverse's recipe (CHS weights, definitions, notes): Super Admin & Admin only
-    view.innerHTML = `${pageHead('Reference', 'Methodology &amp; Notes', 'Bagian untuk seluruh tim: sistem poin dan tier member.')}${TIER_SYSTEM().replace('class="section"', 'class="section mt-0"')}`;
+    view.innerHTML = `${pageHead('Reference', 'Methodology', 'Bagian untuk seluruh tim: sistem poin dan tier member.')}${TIER_SYSTEM().replace('class="section"', 'class="section mt-0"')}`;
     return;
   }
   const [o, ms] = await Promise.all([api('/api/overview'), members()]);
@@ -2739,7 +2829,7 @@ async function pageMethod(view) {
   const dimPops = dims.map(d => dimPop(d, K));
   const dimGroupKeys = dimPops.map(p => (p.match(/g\d+/) || [])[0]);
   view.innerHTML = `
-  ${pageHead('Reference', 'Methodology &amp; Notes', 'Penjelasan cara setiap angka dihitung, definisi yang dipakai, dan catatan tim untuk laporan ini.')}
+  ${pageHead('Reference', 'Methodology', 'Penjelasan cara setiap angka dihitung dan definisi yang dipakai.')}
   <section class="section mt-0">${sectionHead('1. Community Health Score', 'Skor kesehatan komunitas 0–100. Setiap dimensi dinilai dalam persen, lalu dikalikan bobotnya. Jumlah keempat hasil perkalian itulah skornya.')}
     <div class="grid g4">${dims.map((d, i) => `<div class="card dim-card"><div class="dim-key">${d.key} · ${esc(DIM_TEXT[d.key]?.[0] || d.name)}</div><p class="mt-2">${esc(DIM_TEXT[d.key]?.[1] || '')}</p>
       <div class="formula has-pop mt-3" ${dimPops[i]}>${d.value}% × weight ${d.weight.toFixed(2)}<br>= <b>${terms[i].toFixed(2)} pts</b></div><div class="kpi-desc mt-2">${esc(d.detail.join(' '))}</div></div>`).join('')}</div>
@@ -2748,17 +2838,6 @@ async function pageMethod(view) {
   </section>
   ${TIER_SYSTEM()}
   <section class="section">${sectionHead('3. Definitions Used in the Report', '')}<div class="card prose">${r.methodology_html}</div></section>
-  ${KULA ? /*own<*/`  <section class="section">${sectionHead('4. Data Sources &amp; Boundaries', 'Sumber data tunggal yang digunakan aplikasi ini dan batasannya.')}
-    <div class="grid g2">
-      ${callout('<strong>Sumber data tunggal</strong>: seluruh poin, tier, kesehatan komunitas, dan kehadiran event dihitung otomatis dari <strong>2 Google Spreadsheets</strong> (Database Member &amp; Master Event) serta <strong>export chat WhatsApp</strong>.', 'good', 'check')}
-      ${callout('<strong>Status keanggotaan</strong> (Pending, General Member, Fully Onboarded, Churned) dan tanggal join/exit dibaca otomatis dari tab Master CRM Google Sheet — lihat Members › Status.', 'good', 'check')}
-      ${callout('<strong>Pencocokan nama</strong> dilakukan dengan aturan ketat. Nama yang hanya berupa nama depan ditandai untuk dikonfirmasi; nama yang ambigu tidak ditautkan.')}
-      ${callout('<strong>Data non-spreadsheet</strong> (Target, Instagram, catatan strategi) diisi melalui panel <em>Edit report data</em> di halaman Monthly Report dan disimpan di database aplikasi.')}
-    </div>
-  </section>`/*>own*/ : ''}
-  ${KULA ? /*own<*/`  <section class="section">${sectionHead('5. Team Notes', 'Catatan internal tim analis untuk laporan ini.')}
-    <div class="card prose"><ol class="prose-ol">${r.team_notes_html.map(n => `<li>${n}</li>`).join('')}</ol></div>
-  </section>`/*>own*/ : ''}
 `;
   const t = T();
   mountChart($('#c-chs'), baseOpt({ grid: { left: 0, right: 0, top: 10, bottom: 10 }, xAxis: { type: 'value', show: false, max: 100 }, yAxis: { type: 'category', show: false, data: [''] },
@@ -2825,7 +2904,7 @@ function eventInfo(e) {
   const all = S.eventsAll || [];
   const reg = all.reduce((x, v) => x + v.reg, 0), att = all.reduce((x, v) => x + v.att, 0);
   const sr = e.reg ? e.att / e.reg * 100 : 0, avg = reg ? att / reg * 100 : 0;
-  return info(e.name, `${tgl(e.date)}: ${b(e.reg)} pendaftar, ${b(e.att)} hadir, ${b(e.reg - e.att)} tidak hadir.<br><br>Tingkat kehadiran ${b(`${Math.round(sr)}%`)}, ${sr >= avg ? 'di atas' : 'di bawah'} rata-rata semua event (${Math.round(avg)}%).${e.feedback ? `<br><br>Rating keseluruhan ${b(e.feedback.overall)} / 5 dari ${e.feedback.n} responden.` : ''}`);
+  return info(e.name, `${tgl(e.date)}: ${b(e.reg)} pendaftar, ${b(e.att)} hadir, ${b(e.reg - e.att)} tidak hadir.<br><br>Tingkat kehadiran ${b(`${Math.round(sr)}%`)}, ${sr >= avg ? 'di atas' : 'di bawah'} rata-rata semua event (${Math.round(avg)}%).${e.feedback ? `<br><br>Rating keseluruhan ${b(e.feedback.overall)} / 5 dari ${e.feedback.n} responden.` : ''}${admin() && e.qualified != null ? `<br><br>Laporan menghitung hadir dari kolom ${b('Qualified')} (${e.att} orang), sedangkan kolom kehadiran di sheet mencatat ${b(e.strict_attended)} orang. Poin member mengikuti laporan.` : ''}`);
 }
 
 // =====================================================================
@@ -2919,9 +2998,8 @@ function activationCard(m) {
 const SEGI = { seg: '', ind: 'noev' };
 function segmentIndicators(ms, r) {
   if (!admin()) return '';
-  return `<section class="section" id="seg-ind">${sectionHead('Who Is Behind Each Indicator', 'Pilih segmen dan indikator untuk melihat orang-orangnya. Kelompok yang belum aktif ditampilkan lengkap dengan saran langkah agar bisa langsung ditindaklanjuti.')}
-    <div class="toolbar"><select class="select" id="si-seg" aria-label="Filter indicator by segment">${['', ...SEGMENTS].map(x => `<option value="${esc(x)}" ${SEGI.seg === x ? 'selected' : ''}>${esc(x) || 'All segments'}</option>`).join('')}</select></div>
-    <div class="tabs" id="si-ind" role="tablist"></div><div class="kpi-desc my-3" id="si-note"></div><div class="grid g3" id="si-list"></div>
+  return `<section class="section" id="seg-ind">${sectionHead('Who Is Behind Each Indicator <span id="si-note"></span>', 'Pilih segmen dan indikator untuk melihat orang-orangnya.')}
+    <div class="cv-dua">${fld('Segment', `<select class="select" id="si-seg">${['', ...SEGMENTS].map(x => `<option value="${esc(x)}" ${SEGI.seg === x ? 'selected' : ''}>${esc(x) || 'All segments'}</option>`).join('')}</select>`)}${fld('Indicator', '<select class="select" id="si-ind"></select>')}</div><div class="grid g3" id="si-list"></div>
     <div class="text-center mt-4"><button type="button" class="btn ghost" id="si-all">Open all in panel</button></div></section>`;
 }
 function bindSegmentIndicators(ms, r) {
@@ -2936,16 +3014,17 @@ function bindSegmentIndicators(ms, r) {
   ];
   const draw = () => {
     const K = known(ms, SEGI.seg), s = r.segments.find(x => x.name === SEGI.seg);
-    $('#si-ind').innerHTML = IND.map(([k, l, f]) => `<button type="button" role="tab" aria-selected="${SEGI.ind === k}" class="tab ${SEGI.ind === k ? 'on' : ''}" data-k="${k}">${l}<span class="count">${f(K).length}</span></button>`).join('');
+    if (!SEGI.dipilih) SEGI.ind = (IND.find(([, , f]) => f(K).length) || IND[0])[0];
+    $('#si-ind').innerHTML = IND.map(([k, l, f]) => `<option value="${k}" ${SEGI.ind === k ? 'selected' : ''}>${l} (${f(K).length})</option>`).join('');
     const [, label, f, note] = IND.find(x => x[0] === SEGI.ind), list = [...f(K)].sort(SEGI.ind === 'noev' ? (a, z) => ({ Tinggi: 0, Sedang: 1, Rendah: 2 }[a.suggest.priority] - { Tinggi: 0, Sedang: 1, Rendah: 2 }[z.suggest.priority]) : byScore);
-    $('#si-note').innerHTML = esc(note(s));
+    $('#si-note').innerHTML = info(label, esc(note(s)));
     $('#si-list').innerHTML = list.slice(0, 24).map(SEGI.ind === 'noev' ? activationCard : memberCard).join('') || empty('No members found', 'Belum ada member yang teridentifikasi untuk indikator ini.');
     $('#si-all').style.display = list.length > 24 ? '' : 'none';
     $('#si-all').textContent = `Open all ${list.length} in panel`;
     $('#si-all').onclick = () => openDrawer({ title: `${label}${SEGI.seg ? ` · ${SEGI.seg}` : ''}`, sub: note(s), list });
-    $$('#si-ind .tab').forEach(x => x.onclick = () => { SEGI.ind = x.dataset.k; draw(); });
   };
   $('#si-seg').onchange = e => { SEGI.seg = e.target.value; draw(); };
+  $('#si-ind').onchange = e => { SEGI.ind = e.target.value; SEGI.dipilih = true; draw(); };
   draw();
 }
 
@@ -3084,7 +3163,8 @@ async function pageConversations(view, arg) {
 function showAuth(me = {}) {
   tourClose(false);
   if (me.google) S.googleUrl = me.google;
-  const google = me.google || S.googleUrl || '';
+  // aplikasi terpasang: Google menolak login di dalam WebView, jadi hanya username + password
+  const google = window.__TAURI__ ? '' : me.google || S.googleUrl || '';
   document.body.classList.add('auth-mode');
   const setup = me.setup_required;
   const box = document.createElement('div');
@@ -3247,7 +3327,7 @@ async function drawIntegrations() {
 
 // ---------- boot ----------
 function applyMode() { $$('#mode-ctrl button').forEach(b => { const on = b.dataset.mode === S.mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }); }
-function applyThemeIcon() { const dark = T().dark; $('#theme-btn').innerHTML = icon(dark ? 'sun' : 'moon'); $('#theme-btn').title = dark ? 'Light mode' : 'Dark mode'; $('#theme-btn').setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode'); }
+function applyThemeIcon() { const dark = T().dark; $('#theme-btn').innerHTML = icon(dark ? 'moon' : 'sun'); $('#theme-btn').title = dark ? 'Dark mode' : 'Light mode'; $('#theme-btn').setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode'); }
 // =====================================================================
 // GUIDED TOUR (spotlight / coach marks): one short guide for the app and one per page or tab (8 Dec 2026)
 // =====================================================================
@@ -3275,7 +3355,7 @@ const TOURS = {
     ['.sec-tabs', 'Member views', 'Directory untuk mencari orang, Status untuk keanggotaan, Tiers untuk keaktifan, Segments untuk perbandingan, Shortlist untuk menyusun daftar kandidat.'],
     ['h:Member Composition', 'Composition', `Sebaran profil member ${ORG.short}. Klik grafik untuk melihat daftar membernya.`],
     [['#list-sec .toolbar'], 'Find a member', 'Cari nama atau perusahaan, lalu filter menurut segmen, tier, dan status.'],
-    ['#mf-list > *', 'Member card', 'Klik kartu untuk membuka profil lengkap: aktivitas, perjalanan, dan sumber datanya.'],
+    ['#mf-list > *', 'Member card', 'Klik kartu untuk membuka profil lengkap: aktivitas, perjalanan, dan follow-up.'],
   ],
   'members/tiers': [
     ['h:Tier System', 'How points work', `${ORG.points.message} poin per pesan WhatsApp, ${ORG.points.event} per activity yang dihadiri, ${CONTRIB_PTS} per peran kontributor.`],
@@ -3288,14 +3368,12 @@ const TOURS = {
   ],
   'members/shortlist': [
     ['.view .card', 'Set the rules', 'Tentukan tanggal acuan, arti "aktif", ukuran perusahaan, dan segmen. Daftar di bawah langsung berubah.'],
-    ['#sl-out > .card', 'Candidates per criterion', 'Matikan kriteria yang tidak perlu atau ubah jumlahnya. Replace mengganti satu orang dengan kandidat berikutnya.'],
-    [['#sl-csv', '#sl-shuffle', '#sl-reset'], 'Download', 'Unduh CSV setelah susunannya pas. Pilihan hilang kalau halaman dimuat ulang. Other candidates memberi susunan lain.'],
+    ['#sl-krit', 'Choose criteria', 'Centang kriteria yang mau dipakai lalu atur jumlahnya. Orangnya muncul di bawah; Replace mengganti satu orang dengan kandidat berikutnya.'],
+    [['#sl-csv', '#sl-shuffle', '#sl-reset'], 'Download', 'Unduh CSV setelah susunannya pas. Pilihan hilang kalau halaman dimuat ulang. Shuffle memberi susunan lain.'],
   ],
   member: [
-    ['.hero-profile', 'Member profile', 'Identitas, segmen, tier, dan status member ini.'],
-    ['h:Points', 'Points and activity', 'Dari mana skornya: pesan, kehadiran, dan peran kontributor.'],
-    ['.view .g-side', 'Member journey', 'Urutan kejadian sejak mendaftar. Baca ini sebelum menghubungi orangnya.'],
-    ['h:Data Sources for This Profile', 'Where it comes from', 'Sumber tiap informasi dan cara namanya dicocokkan.'],
+    ['.cv-id', 'Member profile', 'Identitas, segmen, tier, dan status member ini. Hubungi langsung dari tombolnya.'],
+    ['.cv-tab', 'Four views', 'Profile, Activity, Journey, dan Follow-up.'],
   ],
   conversations: [
     ['#tp-range', 'Time range', '90 hari terakhir atau sejak grup dibuat.'],
@@ -3357,9 +3435,8 @@ const TOURS = {
     ['#integrations', 'Integrations', 'Sambungan ke layanan luar, seperti AI dan email.'],
   ],
   method: [
-    ['.view .page-head', 'How to read this page', 'Penjelasan di balik angka dan catatan tentang batas datanya. Buka halaman ini kalau ada yang menanyakan asal angka.'],
+    ['.view .page-head', 'How to read this page', 'Penjelasan di balik angka. Buka halaman ini kalau ada yang menanyakan asal angka.'],
     ['h:1. Community Health Score', 'The formula', 'Rumus skor kesehatan dan arti tiap dimensinya.'],
-    ['h:4. Data Sources & Boundaries', 'Boundaries', 'Sumber data utama dan batasan yang perlu disampaikan bersama angkanya.'],
   ],
 };
 const TOUR = { id: null, steps: [], i: 0, auto: false, el: null, back: null, timer: 0 };
@@ -3487,17 +3564,27 @@ function tourClose(done) {
 function tourAfterRoute() {
   const at = location.hash;
   setTimeout(() => {
-    if (location.hash !== at || TOUR.el || !tourPrefs().auto || $('.drawer.open, .palette-wrap.open, .modal-bd.open, .auth-wrap')) return;
-    const p = tourPrefs(), id = tourPage();
-    const page = () => { if (!tourPrefs().seen[id] && location.hash === at) tourStart(id, { auto: true }); };
-    if (!p.seen.app) tourStart('app', { auto: true, then: page });
-    else page();
+    if (location.hash !== at || TOUR.el || $('.drawer.open, .palette-wrap.open, .modal-bd.open, .auth-wrap')) return;
+    const p = tourPrefs();
+    if (!p.auto || p.seen.app) return;
+    tourSave({ ...p, seen: { ...p.seen, app: true } });   // ditandai saat muncul, jadi tidak terulang walau aplikasi ditutup
+    tourStart('app', { auto: true });
   }, 700);
+}
+function tourMenu() {
+  const mati = !tourPrefs().auto;
+  const pilih = (g, ikon, label) => `<button type="button" class="cv-pilihan" data-g="${g}">${icon(ikon)}<span>${label}</span></button>`;
+  const lembar = window.bukaLembar('Tutorial', pilih('page', 'right', 'Tutorial for this page') + pilih('app', 'right', 'App introduction') + (mati ? pilih('reset', 'refresh', 'Show guides automatically again') : ''));
+  $$('[data-g]', lembar).forEach(b => b.onclick = () => setTimeout(() => tourRun(b.dataset.g), 250));
+}
+function tourRun(g) {
+  if (g === 'reset') { tourSave({ auto: true, seen: {} }); toast('Guides will show again'); tourAfterRoute(); }
+  else tourStart(g === 'app' ? 'app' : tourPage());
 }
 function tourInit() {
   if ($('#tour-btn')) return;
   $('#theme-btn').insertAdjacentHTML('beforebegin', `<div class="tour-help"><button class="icon-btn" id="tour-btn" type="button" aria-label="Guide" data-tip="Guide: what is on this page" aria-haspopup="menu" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.4a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2-2.5 3.7"/><path d="M12 17.2v.1"/></svg></button>
-    <div class="tour-menu" role="menu" hidden><button type="button" role="menuitem" data-g="page">Guide for this page</button><button type="button" role="menuitem" data-g="app">App introduction</button><button type="button" role="menuitem" data-g="reset">Show guides automatically again</button></div></div>`);
+    <div class="tour-menu" role="menu" hidden><button type="button" role="menuitem" data-g="page">Tutorial for this page</button><button type="button" role="menuitem" data-g="app">App introduction</button><button type="button" role="menuitem" data-g="reset">Show guides automatically again</button></div></div>`);
   const btn = $('#tour-btn'), menu = $('.tour-menu');
   const open = on => { menu.hidden = !on; btn.setAttribute('aria-expanded', on); };
   btn.onclick = e => { e.stopPropagation(); open(menu.hidden); };
@@ -3505,8 +3592,7 @@ function tourInit() {
   menu.onclick = e => {
     const g = e.target.closest('[data-g]')?.dataset.g; if (!g) return;
     open(false);
-    if (g === 'reset') { tourSave({ auto: true, seen: {} }); toast('Guides will show again'); tourAfterRoute(); }
-    else tourStart(g === 'app' ? 'app' : tourPage());
+    tourRun(g);
   };
   addEventListener('keydown', e => {
     if (!TOUR.el) { if (e.key === 'Escape') open(false); return; }
