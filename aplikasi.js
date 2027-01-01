@@ -45,15 +45,36 @@
     else setTimeout(tourMenu, 250);
   });
 
+  // ---------- sinkron warna navigation bar Android dengan tema terang/gelap ----------
+  if (window.CvAndroid?.aturTema) {
+    const mediaGelap = matchMedia('(prefers-color-scheme: dark)');
+    const sinkronTemaAndroid = () => {
+      const t = document.documentElement.dataset.theme;
+      const gelap = t === 'dark' || (!t && mediaGelap.matches);
+      try { window.CvAndroid.aturTema(!!gelap); } catch (_) {}
+    };
+    new MutationObserver(sinkronTemaAndroid).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    mediaGelap.addEventListener('change', sinkronTemaAndroid);
+    sinkronTemaAndroid();
+  }
+
   // ---------- aplikasi desktop: sidebar tetap, tampilan diperkecil bila jendela terlalu pendek ----------
   const invoke = window.__TAURI__?.core?.invoke;
-  if (invoke && !/Android|iPhone|iPad/.test(navigator.userAgent) && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+  const androidApp = /Android/i.test(navigator.userAgent);
+  const macApp = /Macintosh/.test(navigator.userAgent);
+  const desktopTauri = !!invoke && !/Android|iPhone|iPad/.test(navigator.userAgent);
+  if (desktopTauri && matchMedia('(hover: hover) and (pointer: fine)').matches) {
     document.documentElement.classList.add('cv-pas');
     let antre = 0, butuhPenuh = 0;
     const paskan = () => {
       cancelAnimationFrame(antre);
       antre = requestAnimationFrame(() => {
-        const s = q('.sidebar'); if (!s) return;
+        if (document.body.classList.contains('auth-mode')) {
+          butuhPenuh = 0;
+          invoke('paskan_tampilan', { butuh: 0 }).catch(() => {});
+          return;
+        }
+        const s = q('.sidebar'); if (!s || !s.offsetHeight) return;
         // tinggi alami menu: seluruh isinya tanpa ruang kosong yang biasanya mendorong bagian bawah
         s.style.height = 'max-content'; s.style.alignSelf = 'start';
         const butuh = s.offsetHeight;
@@ -65,7 +86,134 @@
     addEventListener('resize', paskan);
     new MutationObserver(paskan).observe(q('.sidebar'), { childList: true, subtree: true });
     new MutationObserver(paskan).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(paskan).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     paskan();
+  }
+
+  // ---------- shortcut hint macOS (⌘K) dan pintasan keyboard desktop Windows/Linux ----------
+  if (macApp) {
+    const cari = q('[data-palette][data-tip]');
+    if (cari) cari.dataset.tip = cari.dataset.tip.replace('Ctrl+K', '⌘K');
+  }
+  if (desktopTauri && !macApp) {
+    addEventListener('keydown', e => {
+      if (e.ctrlKey && e.shiftKey && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'h') {
+          e.preventDefault();
+          invoke('buka_pemuat', { mode: 'pilih' }).catch(() => {});
+          return;
+        }
+        if (k === 'u') {
+          e.preventDefault();
+          if (typeof toast === 'function') toast('Memeriksa pembaruan…');
+          invoke('cek_pembaruan').then(info => {
+            if (info && window.__cvTawarkanUpdate) window.__cvTawarkanUpdate(info);
+            else if (typeof toast === 'function') toast('Communiverse sudah versi terbaru.');
+          }).catch(() => {
+            if (typeof toast === 'function') toast('Gagal memeriksa pembaruan. Periksa koneksi internet.');
+          });
+          return;
+        }
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); history.back(); return; }
+        if (e.key === 'ArrowRight') { e.preventDefault(); history.forward(); return; }
+      }
+      if (e.ctrlKey && !e.shiftKey && !e.altKey) {
+        if (e.key === '=' || e.key === '+') { e.preventDefault(); invoke('atur_zoom', { aksi: 'in' }).catch(() => {}); return; }
+        if (e.key === '-') { e.preventDefault(); invoke('atur_zoom', { aksi: 'out' }).catch(() => {}); return; }
+        if (e.key === '0') { e.preventDefault(); invoke('atur_zoom', { aksi: 'reset' }).catch(() => {}); return; }
+      }
+    });
+  }
+
+  // ---------- pembaruan otomatis aplikasi (Windows, macOS, dan Android) saat sudah masuk workspace ----------
+  if (invoke) {
+    let sedangPasangUpdate = false;
+    window.__cvTawarkanUpdate = info => {
+      if (!info || !info.version) return;
+      if (info.bisa_pasang === false && info.alasan) {
+        if (typeof toast === 'function') toast(info.alasan);
+        return;
+      }
+      if (q('#cv-app-update')) return;
+      const bar = document.createElement('div');
+      bar.id = 'cv-app-update';
+      bar.className = 'pwa-update-bar';
+      const vAman = String(info.version).replace(/[<>&"']/g, '');
+      bar.innerHTML = `<span id="cv-upd-teks">Aplikasi versi ${vAman} tersedia</span>`
+        + '<button type="button" class="btn sm" id="cv-upd-go">Perbarui</button>'
+        + '<button type="button" class="icon-btn sm" id="cv-upd-x" aria-label="Tutup">&times;</button>';
+      document.body.appendChild(bar);
+      bar.querySelector('#cv-upd-x').onclick = () => bar.remove();
+      bar.querySelector('#cv-upd-go').onclick = async () => {
+        if (sedangPasangUpdate) return;
+        sedangPasangUpdate = true;
+        const btn = bar.querySelector('#cv-upd-go'), teks = bar.querySelector('#cv-upd-teks');
+        btn.disabled = true;
+        teks.textContent = 'Mengunduh pembaruan…';
+        let lepasProgres = null, lepasPasang = null;
+        try {
+          if (androidApp && info.android_url) {
+            if (window.CvAndroid?.pasangUpdate) {
+              window.__cvAndroidUpdateStatus = (status, persen, detail) => {
+                if (status === 'progres') {
+                  teks.textContent = typeof persen === 'number' ? `Mengunduh… ${persen}%` : 'Mengunduh pembaruan…';
+                } else if (status === 'verifikasi') {
+                  teks.textContent = 'Memverifikasi berkas…';
+                } else if (status === 'pasang') {
+                  sedangPasangUpdate = false;
+                  btn.disabled = false;
+                  teks.textContent = 'Membuka installer…';
+                  setTimeout(() => bar.remove(), 4000);
+                } else if (status === 'izin') {
+                  sedangPasangUpdate = false;
+                  btn.disabled = false;
+                  teks.textContent = `Aplikasi versi ${vAman} tersedia`;
+                  if (typeof toast === 'function') toast(detail || 'Aktifkan izin pemasangan lalu tekan Perbarui lagi.');
+                } else if (status === 'gagal') {
+                  sedangPasangUpdate = false;
+                  btn.disabled = false;
+                  teks.textContent = `Aplikasi versi ${vAman} tersedia`;
+                  if (typeof toast === 'function') toast(detail || 'Gagal mengunduh. Membuka browser…');
+                  window.__TAURI__?.opener?.openUrl?.(info.android_url);
+                }
+              };
+              window.CvAndroid.pasangUpdate(info.android_url, info.android_sha256 || '');
+              return;
+            }
+            await window.__TAURI__?.opener?.openUrl?.(info.android_url);
+            sedangPasangUpdate = false;
+            btn.disabled = false;
+            teks.textContent = `Aplikasi versi ${vAman} tersedia`;
+            return;
+          }
+          const listen = window.__TAURI__?.event?.listen;
+          if (listen) {
+            lepasProgres = await listen('pembaruan-progres', ev => {
+              const p = ev.payload?.persen;
+              if (typeof p === 'number') teks.textContent = `Mengunduh… ${p}%`;
+            });
+            lepasPasang = await listen('pembaruan-pasang', () => { teks.textContent = 'Memasang pembaruan…'; });
+          }
+          await invoke('pasang_pembaruan');
+        } catch (err) {
+          sedangPasangUpdate = false;
+          btn.disabled = false;
+          teks.textContent = `Aplikasi versi ${vAman} tersedia`;
+          if (typeof toast === 'function') toast(typeof err === 'string' ? err : (err?.message || 'Pembaruan gagal. Coba lagi nanti.'));
+        } finally {
+          lepasProgres?.(); lepasPasang?.();
+        }
+      };
+    };
+    const cekUpdateSenyap = () => {
+      if (document.hidden || !navigator.onLine || sedangPasangUpdate) return;
+      invoke('cek_pembaruan').then(info => { if (info) window.__cvTawarkanUpdate(info); }).catch(() => {});
+    };
+    setTimeout(cekUpdateSenyap, 6000);
+    setInterval(cekUpdateSenyap, 6 * 60 * 60 * 1000);
   }
 
   // ---------- "kecilkan sidebar" hanya untuk layar lebar ----------
@@ -110,7 +258,11 @@
     if (TOUR.el) { tourClose(false); return true; }
     if (q('.pop.show')) { hidePopNow(); return true; }
     if (q('.modal-bd.open')) { closeModal(); return true; }
-    if (q('.palette-wrap.open')) { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; }
+    if (q('.palette-wrap.open')) {
+      if (typeof closePalette === 'function') closePalette();
+      else document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return true;
+    }
     if (q('#drawer.open')) { closeDrawer(); return true; }
     if (q('#sidebar.open')) { closeSidebar(); return true; }
     if (q('.auth-wrap')) return false;
@@ -130,8 +282,33 @@
     window.setCrumbs = parts => { induk(parts); const ke = tombolBalik.onclick; tombolBalik.onclick = () => (adaSebelumnya() ? history.back() : ke()); };
   }
 
-  // ---------- unduhan di aplikasi Android: WebView tidak menyimpan berkas sendiri ----------
+  // ---------- unduhan di aplikasi Android: simpan ke folder Download + tombol Buka langsung ----------
   if (window.CvUnduh) {
+    let timerUnduh = 0;
+    const tampilkanBarUnduh = nama => {
+      q('#cv-unduh-bar')?.remove();
+      clearTimeout(timerUnduh);
+      if (!window.CvUnduh.bukaTerakhir) {
+        toast(`Tersimpan di folder Download: ${nama}`);
+        return;
+      }
+      const bar = document.createElement('div');
+      bar.id = 'cv-unduh-bar';
+      bar.className = 'pwa-update-bar';
+      const aman = String(nama).replace(/[<>&"']/g, '');
+      const pendek = aman.length > 26 ? `${aman.slice(0, 23)}…` : aman;
+      bar.innerHTML = `<span>Tersimpan: ${pendek}</span>`
+        + '<button type="button" class="btn sm" id="cv-unduh-buka">Buka</button>'
+        + '<button type="button" class="icon-btn sm" id="cv-unduh-x" aria-label="Tutup">&times;</button>';
+      document.body.appendChild(bar);
+      bar.querySelector('#cv-unduh-x').onclick = () => { clearTimeout(timerUnduh); bar.remove(); };
+      bar.querySelector('#cv-unduh-buka').onclick = () => {
+        clearTimeout(timerUnduh);
+        bar.remove();
+        if (!window.CvUnduh.bukaTerakhir()) toast(`Tersimpan di folder Download: ${nama}`);
+      };
+      timerUnduh = setTimeout(() => bar.remove(), 10000);
+    };
     document.addEventListener('click', async e => {
       const a = e.target.closest('a[download]');
       if (!a) return;
@@ -144,7 +321,8 @@
         const blob = await r.blob();
         const isi = await new Promise((ok, gagal) => { const f = new FileReader(); f.onload = () => ok(f.result.slice(f.result.indexOf(',') + 1)); f.onerror = gagal; f.readAsDataURL(blob); });
         const galat = window.CvUnduh.simpan(nama, blob.type || 'application/octet-stream', isi);
-        toast(galat ? 'Unduhan gagal. Coba lagi.' : `Tersimpan di folder Download: ${nama}`);
+        if (galat) toast('Unduhan gagal. Coba lagi.');
+        else tampilkanBarUnduh(nama);
       } catch (err) { console.error(err); toast('Unduhan gagal. Coba lagi.'); }
     }, true);
   }
@@ -152,7 +330,7 @@
   // ---------- tautan luar dibuka di aplikasi lain, bukan menimpa aplikasi ----------
   document.addEventListener('click', e => {
     const a = e.target.closest('a[href]');
-    if (!a) return;
+    if (!a || a.hasAttribute('download')) return;
     const href = a.getAttribute('href');
     const buka = window.__TAURI__?.opener?.openUrl;   // di browser biasa tautannya dibiarkan bekerja seperti biasa
     if (!buka || !/^(https?:|mailto:|tel:)/.test(href)) return;

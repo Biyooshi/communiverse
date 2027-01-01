@@ -83,7 +83,20 @@ const canEdit = () => can('activities');
 async function api(path, opts) {
   const url = `${path}${path.includes('?') ? '&' : '?'}mode=${encodeURIComponent(S.mode)}&period=${encodeURIComponent(S.period || '')}`;
   if (!opts && S.cache.has(url)) return S.cache.get(url);
-  const res = await fetch(url, opts ? { ...opts, headers: { ...(opts.headers || {}), 'x-cv': '1' } } : undefined);
+  const ms = opts && opts.method && opts.method.toUpperCase() !== 'GET' ? 120_000 : 30_000;
+  const ctrl = !opts?.signal && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+  let res;
+  try {
+    const init = opts ? { ...opts, headers: { ...(opts.headers || {}), 'x-cv': '1' } } : {};
+    if (ctrl) init.signal = ctrl.signal;
+    res = await fetch(url, Object.keys(init).length ? init : undefined);
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new Error('Koneksi terlalu lama. Periksa internet lalu coba lagi.');
+    throw new Error('Tidak bisa terhubung ke server. Periksa koneksi internet.');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (res.status === 401 && !path.startsWith('/api/login')) { showAuth({ expired: true, google: S.googleUrl }); throw new Error('Sesi berakhir, silakan login lagi.'); }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || `Server tidak bisa dihubungi (kode ${res.status}).`);
@@ -2420,9 +2433,23 @@ async function pageAppEvent(view, id) {
   };
   render(await api(`/api/app-events/${id}`));
 }
+function copyText(text, okMsg = 'Copied') {
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+    toast(ok ? okMsg : 'Copy failed');
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast(okMsg), fallback);
+  else fallback();
+}
 // shared by admin and client: copy the form link, jump to the form card
 document.addEventListener('click', ev => {
-  if (ev.target.closest('#fl-copy')) { const i = $('#fl-url'); i.select(); (navigator.clipboard?.writeText(i.value) || Promise.reject()).then(() => toast('Form link copied'), () => { document.execCommand('copy'); toast('Form link copied'); }); }
+  if (ev.target.closest('#fl-copy')) { const i = $('#fl-url'); if (i) copyText(i.value, 'Form link copied'); }
   if (ev.target.closest('[data-goto-form]')) { ev.preventDefault(); $('#ae-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 });
 const QTYPE = { text: 'Short answer', long: 'Paragraph', choice: 'Multiple choice (one)', multi: 'Checkboxes (several)' };
@@ -2460,7 +2487,7 @@ function downloadCsv(name, rows) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const blob = new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 // one follow-up list: search + dropdown filters on one line, status / PIC / note per row, CSV export
 function crmList(box, d, section, rows, { title, desc, segFilter = true, empty: emptyText }) {
@@ -2595,7 +2622,7 @@ function broadcast(box, d) {
       r.phone ? `<a class="btn sm ghost" href="${waLink(r.phone, fill(tpl, r))}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="muted">—</span>'])) : empty('Empty audience', 'Pilih audiens lain.');
     const more = $('#bc-more');
     if (more) { more.style.display = rs.length > shown.length ? '' : 'none'; more.textContent = `Show more (${shown.length} / ${rs.length})`; }
-    $('#bc-copy').onclick = () => { navigator.clipboard?.writeText(rs.map(r => `${r.name} (${r.phone || '-'}):\n${fill(tpl, r)}`).join('\n\n')).then(() => toast('Messages copied'), () => toast('Copy failed')); };
+    $('#bc-copy').onclick = () => copyText(rs.map(r => `${r.name} (${r.phone || '-'}):\n${fill(tpl, r)}`).join('\n\n'), 'Messages copied');
     const mailBtn = $('#bc-mail');
     if (mailBtn) mailBtn.onclick = async () => {
       const list = rs.filter(r => r.email), subj = CRM.subj || `Kabar dari ${ORG.name}`;
@@ -2692,9 +2719,9 @@ function importSection() {
   const file = (kind, accept, label) => `<input type="file" accept="${accept}" data-imp="${kind}" aria-label="${esc(label)}" class="input w-full mt-2">`;
   return `<section class="section">${sectionHead('Import Data', 'Unggah berurutan: member dulu, lalu chat WhatsApp dan absensi. Mengunggah ulang file yang lebih baru memperbarui datanya, tidak menggandakan.')}
     <div class="grid g3">
-      ${box('users', '1. Members (CSV)', 'Satu baris per member. <a class="link" href="/api/template/members">Download template</a>.', file('members', '.csv', 'Upload members CSV'))}
+      ${box('users', '1. Members (CSV)', 'Satu baris per member. <a class="link" href="/api/template/members" download>Download template</a>.', file('members', '.csv', 'Upload members CSV'))}
       ${box('chat', '2. WhatsApp export', 'Export chat satu grup (.txt atau .zip, tanpa media). Pilih grupnya dulu.', `<select class="select w-full mt-2" id="imp-group" aria-label="WhatsApp group">${ORG.groups.map(g => `<option value="${esc(g)}">${esc(ORG.group_label[g] || g)}</option>`).join('')}</select>${file('whatsapp', '.txt,.zip', 'Upload WhatsApp export')}`)}
-      ${box('calendar', '3. Attendance (CSV)', 'Satu baris per orang per event. <a class="link" href="/api/template/attendance">Download template</a>.', file('attendance', '.csv', 'Upload attendance CSV'))}
+      ${box('calendar', '3. Attendance (CSV)', 'Satu baris per orang per event. <a class="link" href="/api/template/attendance" download>Download template</a>.', file('attendance', '.csv', 'Upload attendance CSV'))}
     </div><div id="imp-result" class="mt-3"></div></section>
   <section class="section">${sectionHead('Google Sheets', 'Kalau data diisi di Google Sheets, tempel linknya di sini. Aplikasi membacanya sendiri tiap 2 menit.')}
     <form class="card" id="sheets-form">
@@ -2754,6 +2781,7 @@ async function pageData(view) {
     <div class="card"><span class="kpi-ico">${icon('calendar')}</span><h3 class="mt-3">Master Event &amp; Feedback</h3><p class="kpi-desc">Google Sheet Master Event (satu tab per event) dan Master Feedback — sinkron otomatis ke aplikasi sebagai sumber kehadiran &amp; evaluasi event.</p></div>
     <div class="card"><span class="kpi-ico">${icon('chat')}</span><h3 class="mt-3">WhatsApp export, 4 groups</h3><p class="kpi-desc">General, HR, Marketers, Entrepreneur — ${q.validation.wa ? fmt(q.validation.wa.kinds.message + q.validation.wa.kinds.media + q.validation.wa.kinds.deleted) : '—'} baris chat (${q.validation.wa ? esc(q.validation.wa.from.slice(0, 10)) : ''} s/d ${q.validation.wa ? esc(q.validation.wa.to.slice(0, 10)) : ''}).</p></div>
   </div>`/*>own*/ : sourceCards(c)}
+  ${can('import') ? (KULA ? chatSection(q.validation.wa_newest) : importSection()) : ''}
 
   ${KULA ? /*own<*/`  <section class="section">${sectionHead(`Validation Against ${esc(periodLbl)}`, 'Poin, tier, dan kehadiran dihitung ulang dari data mentah lalu dibandingkan dengan angka yang dipresentasikan. Selisih tidak disembunyikan.')}
     ${q.validation.rows?.length ? table([{ t: 'Metric' }, { t: 'Recomputed from raw data', r: true }, { t: 'Report', r: true }, { t: 'Result' }], q.validation.rows.map(v => [esc(v.metric), fmt(v.raw), fmt(v.report), v.raw === v.report ? `<span class="chip good">${esc(v.unit || 'Match')}</span>` : `<span class="chip warn">Delta ${v.raw - v.report > 0 ? '+' : ''}${v.raw - v.report}</span>`])) : callout('Validasi perbandingan angka tersedia untuk laporan Oktober (baseline rekonsiliasi).')}
@@ -2792,7 +2820,7 @@ async function pageData(view) {
     </div>
     ${table([{ t: 'Name in source' }, { t: 'Context' }, { t: 'Source' }, { t: 'Match method' }, { t: 'Member' }], q.links.map(x => [esc(x.name), esc({ tier: 'Tier', churn: 'Churn', contributor: 'Kontributor', top10_aug: 'Top 10 Agu' }[x.kind] || x.kind), `<span class="small">${esc(x.source)}</span>`, `<span class="chip ${METHOD_CHIP[x.method] || ''}">${esc(x.method_label)}</span>`, x.linked.map(l => `<a class="link" href="#/member/${l.id}">${esc(l.name)}</a>`).join(', ') || '—']))}
   </section>`/*>own*/ : ''}
-  ${can('import') ? (KULA ? chatSection(q.validation.wa_newest) : importSection()) : ''}<section class="section">${sectionHead('Audit Trail', 'Riwayat sinkronisasi, import, dan perubahan yang dilakukan di aplikasi.')}
+  <section class="section">${sectionHead('Audit Trail', 'Riwayat sinkronisasi, import, dan perubahan yang dilakukan di aplikasi.')}
     ${table([{ t: 'Time' }, { t: 'By' }, { t: 'Action' }, { t: 'Detail' }], q.audit.slice(0, 30).map(a => [esc(a.created_at.replace('T', ' ')), esc(a.actor), esc(a.action), `<span class="small muted">${esc(a.details_json)}</span>`]))}
   </section>`;
   if (can('import')) bindImports(view);
@@ -2946,6 +2974,7 @@ function openPalette() {
     PAL.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="Quick access"><div class="palette-in">${icon('search')}<input id="pal-q" aria-label="Search members, pages, or key lists" placeholder="Search members, pages, or key lists…" autocomplete="off"><kbd>Esc</kbd></div><div class="palette-list" id="pal-list"></div></div>`;
     document.body.appendChild(PAL);
     PAL.addEventListener('click', e => { if (e.target === PAL) closePalette(); });
+    $('kbd', PAL).onclick = closePalette;
     $('#pal-q').addEventListener('input', drawPalette);
     $('#pal-q').addEventListener('keydown', e => {
       const items = $$('.pal-item', PAL); let i = items.findIndex(x => x.classList.contains('on'));
@@ -3340,7 +3369,7 @@ const TOURS = {
     ['#menu-btn', 'Menu', 'Tombol ini membuka daftar halaman.'],
     ['#period', 'Report period', 'Pilih periode bulan laporan yang ingin dilihat.'],
     ['#mode-ctrl', 'Team or Client view', 'Client menampilkan aplikasi seperti yang dilihat klien: datanya sama, tetapi alat kerja tim tidak ada. Berguna sebelum presentasi.'],
-    ['.topbar [data-palette]', 'Quick access', 'Cari nama member atau buka daftar penting dari mana saja. Pintasan keyboard: Ctrl+K.'],
+    ['.topbar [data-palette]', 'Quick access', `Cari nama member atau buka daftar penting dari mana saja. Pintasan keyboard: ${/Macintosh/.test(navigator.userAgent) ? '⌘K' : 'Ctrl+K'}.`],
     ['#tour-btn', 'Guide', 'Lupa fungsi sebuah halaman? Tekan tombol ini untuk memutar panduannya lagi.'],
   ],
   overview: [
@@ -3639,10 +3668,25 @@ function showPending(me) {
 async function boot() {
   let me;
   try {
-    me = await (await fetch('/api/me')).json();
-  } catch (_) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 15_000) : null;
+    let res;
+    try {
+      res = await fetch('/api/me', ctrl ? { signal: ctrl.signal } : undefined);
+    } finally {
+      if (t) clearTimeout(t);
+    }
+    if (!res.ok) throw new Error(`Server sedang tidak bisa dihubungi (kode ${res.status}).`);
+    me = await res.json();
+  } catch (err) {
     document.body.classList.add('offline');
     if (window._showOfflineBanner) window._showOfflineBanner();
+    const v = $('#view');
+    if (v && !S.user) {
+      v.innerHTML = `${empty('Tidak bisa terhubung ke server', esc(err?.name === 'AbortError' ? 'Koneksi terlalu lama. Periksa internet lalu coba lagi.' : (err?.message || 'Periksa koneksi internet kamu.')), 'alert')}<div class="text-center mt-4"><button class="btn" type="button" id="boot-retry">Coba lagi</button></div>`;
+      const btn = $('#boot-retry');
+      if (btn) btn.onclick = () => location.reload();
+    }
     return;
   }
   if (me.google) S.googleUrl = me.google;
@@ -3703,7 +3747,7 @@ async function watchSheets() {
 // PWA: service worker, update toast, install UX, offline banner
 // =====================================================================
 function initPwa() {
-  const isStandalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+  const isStandalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone || !!window.__TAURI__;
   document.documentElement.classList.toggle('standalone', isStandalone);
 
   // Offline status banner (no member data is ever cached)
@@ -3722,7 +3766,10 @@ function initPwa() {
     const off = !navigator.onLine;
     document.body.classList.toggle('offline', off);
     if (off) showBanner();
-    else $('#offline-banner')?.remove();
+    else {
+      $('#offline-banner')?.remove();
+      if ($('#boot-retry')) location.reload();
+    }
   };
   addEventListener('online', syncOnline);
   addEventListener('offline', syncOnline);
@@ -3742,9 +3789,10 @@ function initPwa() {
           const bar = document.createElement('div');
           bar.id = 'pwa-update-bar';
           bar.className = 'pwa-update-bar';
-          bar.innerHTML = '<span>Update available</span><button type="button" class="btn sm" id="pwa-reload-btn">Reload</button>';
+          bar.innerHTML = '<span>Pembaruan tersedia</span><button type="button" class="btn sm" id="pwa-reload-btn">Muat ulang</button><button type="button" class="icon-btn sm" id="pwa-upd-close" aria-label="Tutup">&times;</button>';
           document.body.appendChild(bar);
           $('#pwa-reload-btn').onclick = () => nw.postMessage({ type: 'SKIP_WAITING' });
+          $('#pwa-upd-close').onclick = () => bar.remove();
         };
         if (hasController && reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
         reg.addEventListener('updatefound', () => {

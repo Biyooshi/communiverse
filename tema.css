@@ -252,8 +252,11 @@ html.sb-mini .client-pill > div { display: none; }
   .view .cb-col:first-child { border-top: 0; padding-top: 0; }
 
   /* menu "Lainnya" muncul dari bawah, dari tombol yang membukanya */
-  .sidebar { top: auto; right: 0; width: 100%; height: auto; max-height: 88dvh; transform: translateY(100%); border-radius: 24px 24px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .sidebar { top: auto; right: 0; width: 100%; height: auto; max-height: 88dvh; gap: 6px; overflow-y: auto; -webkit-overflow-scrolling: touch; transform: translateY(100%); border-radius: 24px 24px 0 0; padding: 14px 16px calc(24px + env(safe-area-inset-bottom)); }
   .sidebar.open { transform: none; }
+  .sidebar .nav-item { min-height: 40px; }
+  .sidebar .nav-group { margin-top: 2px; padding: 10px 12px 4px; }
+  .cv-alat { margin-bottom: 6px; padding-bottom: 4px; }
   .cv-dobel { display: none !important; }
 
   .cv-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 72px; z-index: 40; background: var(--surface); border-top: 1px solid var(--line); padding: 8px 4px 0; }
@@ -262,9 +265,13 @@ html.sb-mini .client-pill > div { display: none; }
   .cv-nav svg { width: 22px; height: 22px; }
   .cv-nav .on { color: var(--ink); font-weight: 700; }
   .cv-nav .on i { background: var(--brand-soft); }
-  body:has(.auth-wrap) .cv-nav { display: none; }
+  body:has(.auth-wrap) .cv-nav, body:has(.palette-wrap.open) .cv-nav { display: none; }
+  .palette-wrap { padding: 12px 10px; }
+  .palette-wrap .palette { max-height: calc(100dvh - 24px); display: flex; flex-direction: column; }
+  .palette-wrap .palette-list { flex: 1 1 auto; min-height: 0; max-height: none; }
   .fab-top { bottom: 88px !important; }
   .toast { bottom: 88px !important; }
+  .pwa-update-bar { bottom: 88px; white-space: nowrap; }
 }
 @media (min-width: 901px) {
   .ck-row:not(.det) { grid-template-columns: minmax(0, 1fr) 180px 40px; }
@@ -322,3 +329,14 @@ html.sb-mini .client-pill > div { display: none; }
 
 /* Inisial avatar selalu putih di atas warna segmennya */
 .avatar { color: #fff !important; }
+
+/* Kartu login bagian kiri selalu berlatar navy: teks harus tetap putih di mode terang maupun gelap */
+.auth-brand, .auth-brand h2 { color: #ffffff; }
+.auth-brand p { color: rgba(255, 255, 255, .82); }
+
+/* Bilah pembaruan (PWA maupun aplikasi desktop): kontras tegas di mode terang dan gelap */
+.pwa-update-bar { background: #00243a; color: #ffffff; border: 1px solid rgba(255, 255, 255, .18); }
+.pwa-update-bar .btn { background: #ff8a13; border-color: #ff8a13; color: #00243a; font-weight: 700; }
+.pwa-update-bar .btn:hover { filter: brightness(1.06); }
+.pwa-update-bar .icon-btn { color: rgba(255, 255, 255, .8); background: transparent; border-color: transparent; min-width: 28px; width: 28px; height: 28px; padding: 0; }
+.palette-in kbd { cursor: pointer; }
