@@ -223,7 +223,7 @@
   // ---------- lembar info (pengganti popover di layar sentuh) ----------
   const lembar = document.createElement('div');
   lembar.className = 'cv-lembar';
-  lembar.innerHTML = '<div class="cv-isi" role="dialog" aria-modal="true" aria-labelledby="cv-judul"><h3 id="cv-judul"></h3><div class="cv-teks"></div><button type="button" class="btn ghost cv-tutup">Close</button></div>';
+  lembar.innerHTML = '<div class="cv-isi" role="dialog" aria-modal="true" aria-labelledby="cv-judul"><h3 id="cv-judul"></h3><div class="cv-teks"></div><button type="button" class="btn ghost cv-tutup">Tutup</button></div>';
   document.body.appendChild(lembar);
   const tutupLembar = () => lembar.classList.remove('buka');
   addEventListener('keydown', e => { if (e.key === 'Escape') tutupLembar(); });

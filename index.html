@@ -2,54 +2,58 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Communiverse Intelligence · KULA (Demo)</title>
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#00243a">
+  <meta name="theme-color" content="#00243a" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#081118" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="brand/icon-180.png">
   <link rel="icon" href="brand/icon-192.png" sizes="192x192">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="tema.css">
   <script>
-    // apply the saved theme before first paint so there is no flash
     try { const t = localStorage.getItem('cv-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
   </script>
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <div class="brand-mark">C</div>
-        <div><div class="brand-name">Communiverse</div><div class="brand-sub">Community Intelligence</div></div>
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-mark"><img src="brand/icon-192.png" width="32" height="32" alt="Communiverse"></div>
+          <div class="brand-text"><div class="brand-name" translate="no">Communiverse</div><div class="brand-sub">KULA by Mekari</div></div>
+        </div>
+        <button class="icon-btn sm sidebar-collapse" id="sidebar-collapse" type="button" data-tip="Kecilkan sidebar" aria-label="Kecilkan sidebar"><svg class="i" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+        <button class="icon-btn sidebar-close" id="sidebar-close" type="button" aria-label="Tutup menu"></button>
       </div>
-      <div class="client-pill"><span class="client-dot"></span><div><div class="client-name">KULA by Mekari</div><div class="client-sub">Pilot client</div></div></div>
-      <nav id="nav"></nav>
+      <div class="client-pill" hidden><span class="client-dot"></span><div><div class="client-name">KULA by Mekari</div><div class="client-sub">Client</div></div></div>
+      <div class="sidebar-period" id="period-mobile-wrap"><label class="fld" for="period-mobile"><span>Periode laporan</span><select id="period-mobile" class="select" aria-label="Periode laporan"></select></label></div>
+      <nav id="nav" aria-label="Navigasi utama"></nav>
       <div class="sidebar-foot" id="sidebar-foot"></div>
     </aside>
     <div class="main">
       <header class="topbar">
-        <button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu"></button>
-        <button class="icon-btn" id="back-btn" hidden aria-label="Back" data-tip="Back"><svg class="i" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
+        <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Menu"></button>
+        <button class="icon-btn" id="back-btn" type="button" hidden aria-label="Kembali" data-tip="Kembali"><svg class="i" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
         <div class="crumbs" id="crumbs"></div>
         <div class="top-actions">
-          <button class="icon-btn" data-palette="1" data-tip="Quick access: search members &amp; key lists (Ctrl+K)" aria-label="Akses cepat"><svg class="i" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg></button>
-          <select id="period" class="select" aria-label="Report period"></select>
+          <button class="icon-btn" id="theme-btn" type="button" aria-label="Ganti tema"></button>
+          <button class="icon-btn" type="button" data-palette="1" data-tip="Cari member &amp; pintasan (Ctrl+K)" aria-label="Cari"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+          <select id="period" class="select" aria-label="Periode laporan"></select>
           <div class="seg-ctrl" id="mode-ctrl" role="tablist" aria-label="Mode tampilan">
-            <button data-mode="admin">Team</button><button data-mode="client">Client</button>
+            <button type="button" role="tab" aria-selected="true" data-mode="admin">Team</button><button type="button" role="tab" aria-selected="false" data-mode="client">Client</button>
           </div>
-          <button class="icon-btn" id="theme-btn" aria-label="Ganti tema"></button>
         </div>
       </header>
       <main id="view" class="view"></main>
     </div>
   </div>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
-  <aside class="drawer" id="drawer" aria-hidden="true"></aside>
-  <div class="toast" id="toast"></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Daftar member" aria-hidden="true"></aside>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="vendor/echarts.min.js"></script>
   <script src="demo-events.js"></script>
   <script src="demo.js"></script>

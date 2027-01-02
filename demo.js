@@ -97,10 +97,10 @@
       const f = document.getElementById('auth-form'); if (!f) return;
       const user = f.querySelector('input[name=username]');
       if (user) { user.value = 'communiverse-admin'; user.closest('label').style.display = 'none'; }
-      f.querySelector('h1').textContent = 'Log in as Admin';
+      f.querySelector('h1').textContent = 'Masuk sebagai Admin demo';
       f.querySelector('.lead').textContent = 'Masukkan kata sandi Admin demo. Data member dibuka di browser ini saja dan tetap hanya-baca.';
       f.querySelector('input[name=password]')?.focus();
-      f.querySelector('button[type=submit]').insertAdjacentHTML('afterend', '<button class="btn ghost demo-back" type="button">Back to Client view</button>');
+      f.querySelector('button[type=submit]').insertAdjacentHTML('afterend', '<button class="btn ghost demo-back" type="button">Kembali ke tampilan Client</button>');
       f.querySelector('.demo-back').onclick = () => { document.querySelectorAll('.auth-wrap').forEach(x => x.remove()); document.body.classList.remove('auth-mode'); };
     });
   }

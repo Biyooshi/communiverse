@@ -97,7 +97,7 @@ async function api(path, opts) {
   } finally {
     if (timer) clearTimeout(timer);
   }
-  if (res.status === 401 && !path.startsWith('/api/login')) { showAuth({ expired: true, google: S.googleUrl }); throw new Error('Sesi berakhir, silakan login lagi.'); }
+  if (res.status === 401 && !path.startsWith('/api/login')) { showAuth({ expired: true, google: S.googleUrl }); throw new Error('Sesi berakhir. Masuk kembali untuk melanjutkan.'); }
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || `Server tidak bisa dihubungi (kode ${res.status}).`);
   if (data == null) throw new Error('Respon server tidak valid.');
@@ -246,7 +246,7 @@ function richTooltip(formatter, trigger = 'item') {
     backgroundColor: t.surface, borderColor: t.line2, borderWidth: 1, padding: [12, 14],
     extraCssText: `border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,${t.dark ? .55 : .16});white-space:normal;max-width:min(340px,calc(100vw - 16px));`,
     textStyle: { color: t.ink, fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif' },
-    axisPointer: { type: 'shadow', shadowStyle: { color: t.dark ? 'rgba(255,255,255,0.05)' : 'rgba(83,74,183,0.07)' } },
+    axisPointer: { type: 'shadow', shadowStyle: { color: t.dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,36,58,0.06)' } },
     formatter,
   };
   return tip;
@@ -303,7 +303,10 @@ function sectionHead(title, desc, right = '') {
   return `<div class="section-head"><div><h2>${title}</h2>${desc ? `<p class="section-desc">${desc}</p>` : ''}</div>${right}</div>`;
 }
 function pageHead(eyebrow, title, lead, right = '') {
-  return `<div class="page-head"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right}</div>`;
+  const ctx = eyebrow && String(eyebrow).trim().toLowerCase() !== String(title).trim().toLowerCase()
+    ? `<p class="page-ctx">${eyebrow}</p>`
+    : '';
+  return `<div class="page-head"><div><h1>${title}</h1>${ctx}${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right}</div>`;
 }
 function kpi({ label, value, unit = '', desc = '', ico = 'spark', delta = null, color = null, extra = '', pop: hover = '', info: inf = '' }) {
   const d = delta == null ? '' : `<span class="delta ${delta.dir}">${delta.dir === 'up' ? '▲' : delta.dir === 'down' ? '▼' : '•'} ${esc(delta.text)}</span>`;
@@ -349,7 +352,7 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 // ---------- filter: satu tombol, pilihannya di panel (HP: lembar bawah, desktop: popover) ----------
 const fld = (label, html) => `<label class="fld"><span>${label}</span>${html}</label>`;
 const filterBox = fields => `<div class="cv-filter"><button type="button" class="btn ghost" data-filter aria-haspopup="dialog">${icon('filter')}<span>Filter</span><b class="cv-n" hidden></b></button>
-  <div class="cv-panel" hidden><div class="cv-panel-in" role="dialog" aria-modal="true" aria-label="Filter"><div class="cv-panel-head"><h3>Filter</h3><button type="button" class="link" data-filter-reset>Reset</button></div>${fields.join('')}<button type="button" class="btn" data-filter-done>Done</button></div></div></div>`;
+  <div class="cv-panel" hidden><div class="cv-panel-in" role="dialog" aria-modal="true" aria-label="Filter"><div class="cv-panel-head"><h3>Filter</h3><button type="button" class="link" data-filter-reset>Reset</button></div>${fields.join('')}<button type="button" class="btn" data-filter-done>Terapkan</button></div></div></div>`;
 function syncFilter(box) {
   const bar = box.closest('.toolbar') || box, sel = $$('select', box);
   const on = sel.map((x, i) => ({ x, i })).filter(({ x }) => x.selectedIndex > 0);
@@ -388,8 +391,8 @@ function openDrawer(g) {
       : `<div class="empty mt-3">${icon('info', 'i')}<p>${g.list.length ? 'Tidak ada yang cocok dengan pencarian.' : esc(g.none || NO_NAMES)}</p></div>`;
     $('#drawer-list').scrollTop = 0; drawerPos();
   };
-  d.innerHTML = `<div class="drawer-head"><div class="row"><div class="grow-min"><div class="eyebrow">${g.list.length} members</div><h2>${esc(g.title || 'Member list')}</h2>${g.sub ? `<p class="section-desc">${esc(g.sub)}</p>` : ''}</div>
-    <button class="icon-btn" type="button" id="drawer-close" aria-label="Close">${icon('x')}</button></div><input class="input" id="drawer-q" placeholder="Search name, company, or role…" aria-label="Filter members"></div><div class="drawer-body" id="drawer-list"></div>
+  d.innerHTML = `<div class="drawer-head"><div class="row"><div class="grow-min"><h2>${esc(g.title || 'Daftar member')}</h2><p class="section-desc">${g.list.length} member${g.sub ? ` · ${esc(g.sub)}` : ''}</p></div>
+    <button class="icon-btn" type="button" id="drawer-close" aria-label="Tutup panel">${icon('x')}</button></div><input class="input" id="drawer-q" placeholder="Cari nama, perusahaan, atau peran…" aria-label="Saring daftar member"></div><div class="drawer-body" id="drawer-list"></div>
     <div class="drawer-nav"><span id="drawer-pos" class="kpi-desc"></span><div class="drawer-btns">
       <button class="icon-btn" type="button" data-scroll="top" title="Ke paling atas" aria-label="Ke paling atas">${icon('top')}</button><button class="icon-btn" type="button" data-scroll="bottom" title="Ke paling bawah" aria-label="Ke paling bawah">${icon('bottom')}</button></div></div>`;
   render('');
@@ -722,11 +725,11 @@ async function pageOverview(view, _arg, mySeq) {
   if (mySeq != null && mySeq !== routeSeq) return;
   const r = o.report;
   setCrumbs([['Overview', '#/overview']]);
-  if (!r) { view.innerHTML = empty('No monthly report yet', 'Belum ada data laporan bulanan yang tersedia.'); return; }
+  if (!r) { view.innerHTML = empty('Belum ada laporan bulanan', 'Data laporan bulanan belum tersedia untuk periode ini.'); return; }
   if (!ms.length) {
     view.innerHTML = `${pageHead('Overview', `${esc(ORG.short)} Community Overview`, `Halaman ini terisi setelah data ${esc(ORG.name)} masuk.`)}${can('import') && mayOpen('data')
-      ? empty('No data yet', 'Buka Data & Sources lalu unggah berurutan: daftar member, export chat WhatsApp, kemudian absensi event.') + `<p class="text-center mt-3"><a class="link" href="#/data/quality">Open Data &amp; Sources ${icon('right')}</a></p>`
-      : empty('Data is being prepared', 'Tim Communiverse sedang memasukkan data komunitas.')}`;
+      ? empty('Belum ada data', 'Buka Data & Sources lalu unggah berurutan: daftar member, export chat WhatsApp, kemudian absensi event.') + `<p class="text-center mt-3"><a class="link" href="#/data/quality">Buka Data &amp; Sources ${icon('right')}</a></p>`
+      : empty('Data sedang disiapkan', 'Tim Communiverse sedang memasukkan data komunitas.')}`;
     return;
   }
   const next = (seRes.events || []).filter(e => e.upcoming);
@@ -2870,7 +2873,7 @@ async function pageMethod(view) {
   const t = T();
   mountChart($('#c-chs'), baseOpt({ grid: { left: 0, right: 0, top: 10, bottom: 10 }, xAxis: { type: 'value', show: false, max: 100 }, yAxis: { type: 'category', show: false, data: [''] },
     tooltip: richTooltip(p => { const d = dims[p.seriesIndex]; const k = dimGroupKeys[p.seriesIndex]; const g = k && GROUPS[k]; return ttHead(`${d.key} ${DIM_TEXT[d.key]?.[0] || ''}`, `${p.value} pts`, `${d.value}% × weight ${d.weight}`) + (g ? ttMembers(g.list, k, { total: g.total }) : '') + '</div>'; }),
-    series: dims.map((d, i) => ({ type: 'bar', stack: 'x', barWidth: 44, itemStyle: { color: ({ D1: '#534ab7', D2: '#0f766e', D3: '#15803d', D4: '#b45309' }[d.key] || d.color), borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, formatter: `${d.key}\n${terms[i].toFixed(1)}`, color: '#fff', fontWeight: 700, fontSize: 11, lineHeight: 14 }, data: [terms[i]] })).concat([{ type: 'bar', stack: 'x', data: [100 - terms.reduce((a, b) => a + b, 0)], itemStyle: { color: t.surface3, borderRadius: 6 }, silent: true, tooltip: { show: false } }]) }));
+    series: dims.map((d, i) => ({ type: 'bar', stack: 'x', barWidth: 44, itemStyle: { color: ({ D1: t.brand, D2: '#0d6e58', D3: '#1c587a', D4: '#b35c00' }[d.key] || d.color), borderColor: t.surface, borderWidth: 2, borderRadius: 6 }, label: { show: true, formatter: `${d.key}\n${terms[i].toFixed(1)}`, color: '#fff', fontWeight: 700, fontSize: 11, lineHeight: 14 }, data: [terms[i]] })).concat([{ type: 'bar', stack: 'x', data: [100 - terms.reduce((a, b) => a + b, 0)], itemStyle: { color: t.surface3, borderRadius: 6 }, silent: true, tooltip: { show: false } }]) }));
 }
 
 // =====================================================================
@@ -3201,37 +3204,39 @@ function showAuth(me = {}) {
   box.innerHTML = `<form class="auth-card split" id="auth-form" autocomplete="on">
     <div class="auth-brand"><img class="auth-word" src="/static/brand/wordmark.png" alt="Communiverse ID"><img class="auth-mark" src="/static/brand/mark.png" alt=""><div><h2>${esc(ORG.name)}</h2><p>Lihat siapa yang aktif di komunitasmu, dan siapa yang perlu disapa.</p></div></div>
     <div class="auth-form">
-    ${setup ? (me.setup_allowed ? `<h1>Create the first admin account</h1><p class="lead">Belum ada akun. Akun ini bisa melihat seluruh data dan membuat akun lain (admin tim atau client ${ORG.short}).</p>
-      <label class="fld">Display name<input class="input" name="display_name" required placeholder="mis. Obi"></label>
-      <label class="fld">Username<input class="input" name="username" required autocomplete="username" placeholder="mis. obi.admin"></label>
-      <label class="fld">Password<input class="input" type="password" name="password" required autocomplete="new-password" minlength="10" placeholder="minimal 10 karakter"></label>
-      <label class="fld">Repeat password<input class="input" type="password" name="password2" required autocomplete="new-password"></label>`
-      : `<h1>App not set up yet</h1><p class="lead">Akun admin pertama hanya bisa dibuat dari komputer yang menjalankan server.</p>`)
-    : `<h1>Log in</h1><p class="lead">${me.expired ? 'Sesi kamu sudah berakhir. ' : ''}${google ? 'Masuk dengan Google, atau dengan username dari admin.' : 'Masuk dengan akun yang diberikan admin Communiverse.'}</p>
-      ${google ? `<a class="auth-google" href="${esc(google)}"><svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.96 8.96 0 0 0 9 0 9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>Continue with Google</a>
-      <div class="auth-or"><span>OR</span></div>` : ''}
-      <label class="fld">Username<input class="input" name="username" required autocomplete="username" autofocus></label>
-      <label class="fld">Password<span class="auth-pw"><input class="input" type="password" name="password" required autocomplete="current-password"><button type="button" id="auth-eye" aria-pressed="false">Show</button></span></label>
-      <label class="auth-keep"><input type="checkbox" name="remember" value="1" checked> Keep me signed in for 30 days</label>`}
-    <div class="auth-err" id="auth-err" role="alert">${new URLSearchParams(location.search).get('login') === 'denied' ? 'Login Google tidak berhasil, atau akun itu dinonaktifkan. Coba lagi, atau hubungi admin.' : ''}</div>
-    ${setup && !me.setup_allowed ? '' : `<button class="btn w-full auth-submit" type="submit">${setup ? 'Create account & log in' : 'Log in'}</button>`}
-    <p class="auth-note">Data member bersifat pribadi. Jangan bagikan akun.${!window.CV_ANON && location.hostname !== 'demo.communiverse.id' ? '<br><a class="link mt-2 inline-flex" href="https://app.communiverse.id">Sign in as Communiverse Admin →</a>' : ''}</p></div></form>`;
+    ${setup ? (me.setup_allowed ? `<h1>Buat akun admin pertama</h1><p class="lead">Belum ada akun. Akun ini bisa melihat seluruh data dan membuat akun lain untuk tim maupun client ${ORG.short}.</p>
+      <label class="fld"><span>Nama tampilan</span><input class="input" name="display_name" required placeholder="cth: Obi"></label>
+      <label class="fld"><span>Nama pengguna</span><input class="input" name="username" required autocomplete="username" spellcheck="false" placeholder="cth: obi.admin"></label>
+      <label class="fld"><span>Kata sandi</span><input class="input" type="password" name="password" required autocomplete="new-password" minlength="10" placeholder="minimal 10 karakter"></label>
+      <label class="fld"><span>Ulangi kata sandi</span><input class="input" type="password" name="password2" required autocomplete="new-password"></label>`
+      : `<h1>Aplikasi belum disiapkan</h1><p class="lead">Akun admin pertama hanya bisa dibuat dari komputer yang menjalankan server.</p>`)
+    : `<h1>Masuk</h1><p class="lead">${me.expired ? 'Sesimu sudah berakhir. ' : ''}${google ? 'Masuk dengan Google, atau gunakan akun dari admin Communiverse.' : 'Masuk dengan akun yang diberikan admin Communiverse.'}</p>
+      ${google ? `<a class="auth-google" href="${esc(google)}"><svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.96 8.96 0 0 0 9 0 9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>Masuk dengan Google</a>
+      <div class="auth-or"><span>atau</span></div>` : ''}
+      <label class="fld"><span>Nama pengguna</span><input class="input" name="username" required autocomplete="username" spellcheck="false" autofocus></label>
+      <label class="fld"><span>Kata sandi</span><span class="auth-pw"><input class="input" type="password" name="password" required autocomplete="current-password"><button type="button" id="auth-eye" aria-pressed="false">Tampilkan</button></span></label>
+      <label class="auth-keep"><input type="checkbox" name="remember" value="1" checked> Tetap masuk selama 30 hari</label>`}
+    <div class="auth-err" id="auth-err" role="alert">${new URLSearchParams(location.search).get('login') === 'denied' ? 'Masuk dengan Google gagal, atau akun tersebut sedang dinonaktifkan. Coba lagi atau hubungi admin.' : ''}</div>
+    ${setup && !me.setup_allowed ? '' : `<button class="btn w-full auth-submit" type="submit">${setup ? 'Buat akun &amp; masuk' : 'Masuk'}</button>`}
+    <p class="auth-note">Data member bersifat pribadi. Jangan bagikan akunmu.${!window.CV_ANON && location.hostname !== 'demo.communiverse.id' ? `<br><a class="link mt-2 inline-flex" href="https://app.communiverse.id">Buka Portal Admin Communiverse ${icon('right')}</a>` : ''}</p></div></form>`;
   document.querySelectorAll('.auth-wrap').forEach(x => x.remove());
   document.body.appendChild(box);
   const f = $('#auth-form');
   const eye = $('#auth-eye', f);
-  if (eye) eye.onclick = () => { const p = f.elements.password, show = p.type === 'password'; p.type = show ? 'text' : 'password'; eye.textContent = show ? 'Hide' : 'Show'; eye.setAttribute('aria-pressed', show); };
+  if (eye) eye.onclick = () => { const p = f.elements.password, show = p.type === 'password'; p.type = show ? 'text' : 'password'; eye.textContent = show ? 'Sembunyikan' : 'Tampilkan'; eye.setAttribute('aria-pressed', show); };
   f.onsubmit = async e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(f));
-    if (setup && d.password !== d.password2) { $('#auth-err').textContent = 'Kedua password tidak sama.'; return; }
-    const btn = $('button[type=submit]', f); btn.disabled = true; $('#auth-err').textContent = '';
+    if (setup && d.password !== d.password2) { $('#auth-err').textContent = 'Konfirmasi kata sandi belum sama.'; return; }
+    const btn = $('button[type=submit]', f);
+    const labelAsli = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Memeriksa akun…'; $('#auth-err').textContent = '';
     try {
       const res = await fetch(setup ? '/api/setup' : '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cv': '1' }, body: JSON.stringify(d) });
       const r = await res.json();
-      if (!res.ok) throw new Error(r.error || 'Gagal masuk.');
+      if (!res.ok) throw new Error(r.error || 'Gagal masuk. Periksa nama pengguna dan kata sandi.');
       location.reload();
-    } catch (err) { $('#auth-err').textContent = err.message; btn.disabled = false; }
+    } catch (err) { $('#auth-err').textContent = err.message; btn.disabled = false; btn.textContent = labelAsli; }
   };
 }
 
@@ -3495,14 +3500,14 @@ function tourStart(id, { auto = false, then = null } = {}) {
   tourClose(false);
   const menu = $('.tour-menu'); if (menu) { menu.hidden = true; $('#tour-btn').setAttribute('aria-expanded', 'false'); }
   const steps = tourSteps(id);
-  if (!steps.length) { if (then) then(); else if (!auto) toast('No guide for this page'); return; }
+  if (!steps.length) { if (then) then(); else if (!auto) toast('Belum ada panduan untuk halaman ini.'); return; }
   const el = document.createElement('div');
   el.className = 'tour';
   el.innerHTML = `<div class="tour-hole"></div><div class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" tabindex="-1">
     <div class="tour-count num"></div><h3 id="tour-title"></h3><p id="tour-text"></p>
-    <div class="tour-nav"><button class="tour-link" type="button" data-t="skip">Skip</button><span class="grow"></span>
-      <button class="btn ghost sm" type="button" data-t="back">Back</button><button class="btn sm" type="button" data-t="next">Next</button></div>
-    ${auto ? '<button class="tour-link tour-off" type="button" data-t="off">Don’t show guides automatically</button>' : ''}</div>`;
+    <div class="tour-nav"><button class="tour-link" type="button" data-t="skip">Lewati</button><span class="grow"></span>
+      <button class="btn ghost sm" type="button" data-t="back">Kembali</button><button class="btn sm" type="button" data-t="next">Lanjut</button></div>
+    ${auto ? '<button class="tour-link tour-off" type="button" data-t="off">Jangan tampilkan panduan otomatis</button>' : ''}</div>`;
   document.body.appendChild(el);
   Object.assign(TOUR, { id, steps, i: 0, auto, el, then, back: document.activeElement });
   el.onclick = e => {
@@ -3523,11 +3528,11 @@ function tourMove(d) {
 }
 function tourShow() {
   const [target, title, text] = TOUR.steps[TOUR.i], el = TOUR.el, last = TOUR.i === TOUR.steps.length - 1;
-  $('.tour-count', el).textContent = `${TOUR.i + 1} of ${TOUR.steps.length}`;
+  $('.tour-count', el).textContent = `Langkah ${TOUR.i + 1} dari ${TOUR.steps.length}`;
   $('#tour-title', el).textContent = title;
   $('#tour-text', el).textContent = text;
   $('[data-t="back"]', el).hidden = TOUR.i === 0;
-  $('[data-t="next"]', el).textContent = last ? 'Done' : 'Next';
+  $('[data-t="next"]', el).textContent = last ? 'Selesai' : 'Lanjut';
   $('[data-t="skip"]', el).hidden = last;
   const first = tourTargets(target)[0];
   if (first && !first.closest('.sidebar, .topbar')) scrollTo({ top: first.getBoundingClientRect().top + scrollY - 84, behavior: 'instant' });
@@ -3603,11 +3608,11 @@ function tourAfterRoute() {
 function tourMenu() {
   const mati = !tourPrefs().auto;
   const pilih = (g, ikon, label) => `<button type="button" class="cv-pilihan" data-g="${g}">${icon(ikon)}<span>${label}</span></button>`;
-  const lembar = window.bukaLembar('Tutorial', pilih('page', 'right', 'Tutorial for this page') + pilih('app', 'right', 'App introduction') + (mati ? pilih('reset', 'refresh', 'Show guides automatically again') : ''));
+  const lembar = window.bukaLembar('Tutorial', pilih('page', 'right', 'Panduan halaman ini') + pilih('app', 'right', 'Pengenalan aplikasi') + (mati ? pilih('reset', 'refresh', 'Tampilkan panduan otomatis lagi') : ''));
   $$('[data-g]', lembar).forEach(b => b.onclick = () => setTimeout(() => tourRun(b.dataset.g), 250));
 }
 function tourRun(g) {
-  if (g === 'reset') { tourSave({ auto: true, seen: {} }); toast('Guides will show again'); tourAfterRoute(); }
+  if (g === 'reset') { tourSave({ auto: true, seen: {} }); toast('Panduan otomatis diaktifkan lagi.'); tourAfterRoute(); }
   else tourStart(g === 'app' ? 'app' : tourPage());
 }
 function tourInit() {
@@ -3736,7 +3741,7 @@ async function watchSheets() {
       seen = v;
       const y = scrollY;
       resetData(); await loadMeta(); await route({ keepScroll: true }); scrollTo(0, y);
-      toast('Data updated from spreadsheet');
+      toast('Data diperbarui dari spreadsheet.');
     } catch (e) { /* offline for a moment: try again next round */ }
   };
   check();
@@ -3757,7 +3762,7 @@ function initPwa() {
     const el = document.createElement('div');
     el.id = 'offline-banner';
     el.className = 'offline-banner';
-    el.innerHTML = '<span>Kamu sedang offline — data terbaru menunggu koneksi.</span><button type="button" class="btn sm ghost" id="offline-retry">Retry</button>';
+    el.innerHTML = '<span>Kamu sedang offline. Data terbaru menunggu koneksi.</span><button type="button" class="btn sm ghost" id="offline-retry">Coba lagi</button>';
     document.body.appendChild(el);
     $('#offline-retry').onclick = () => location.reload();
   };
@@ -3834,7 +3839,7 @@ function initPwa() {
     btn.id = 'pwa-install-btn';
     btn.type = 'button';
     btn.className = 'btn ghost sm pwa-install-btn';
-    btn.textContent = 'Install app';
+    btn.textContent = 'Pasang aplikasi';
     btn.onclick = async () => {
       if (!deferredInstall) return;
       deferredInstall.prompt();
@@ -3852,7 +3857,7 @@ function initPwa() {
   window.addEventListener('appinstalled', () => {
     deferredInstall = null;
     $('#pwa-install-btn')?.remove();
-    toast('App installed');
+    toast('Aplikasi berhasil dipasang.');
   });
   const obs = new MutationObserver(() => mountInstallBtn());
   const footEl = $('#sidebar-foot');
@@ -3862,7 +3867,7 @@ function initPwa() {
   if (isIos && !isStandalone && !store.get('cv-ios-hint')) {
     const hint = document.createElement('div');
     hint.className = 'pwa-ios-hint';
-    hint.innerHTML = `<div class="grow">Pasang <b>${esc(ORG.short)}</b> di Layar Utama: ketuk <b>Bagikan</b> lalu pilih <b>Tambah ke Layar Utama</b>.</div><button type="button" class="icon-btn sm" id="ios-hint-close" aria-label="Close">×</button>`;
+    hint.innerHTML = `<div class="grow">Pasang <b>${esc(ORG.short)}</b> di Layar Utama: ketuk <b>Bagikan</b> lalu pilih <b>Tambah ke Layar Utama</b>.</div><button type="button" class="icon-btn sm" id="ios-hint-close" aria-label="Tutup panduan">${icon('x')}</button>`;
     document.body.appendChild(hint);
     $('#ios-hint-close').onclick = () => { store.set('cv-ios-hint', '1'); hint.remove(); };
   }
