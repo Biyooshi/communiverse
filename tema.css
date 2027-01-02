@@ -169,7 +169,7 @@ h3 { font-size: 15px; line-height: 22px; font-weight: 700; }
 .sidebar { gap: 12px; }
 .sidebar .nav-item { min-height: 44px; margin: 0 0 4px; padding: 0 12px; gap: 12px; font-size: 14px; line-height: 20px; }
 .sidebar .nav-item .i { width: 20px; height: 20px; flex: none; }
-.sidebar .nav-group { margin-top: 8px; padding: 16px 12px 8px; border-top: 1px solid var(--line); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.sidebar .nav-group { margin-top: 8px; padding: 16px 12px 8px; border-top: 1px solid var(--line); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
 .sidebar .nav-group:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
 .sidebar-foot { padding: 12px 0 0; }
 .cv-alat { display: block; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
@@ -317,24 +317,19 @@ html.sb-mini .client-pill > div { display: none; }
 }
 
 /* Bingkai navy seperti konsep: sidebar di desktop, bar atas di HP. Isi halaman tetap terang. */
-.sidebar { background: #00243a; --brand-soft: rgba(255,255,255,.12); --brand-softer: rgba(255,255,255,.08); border-color: #00243a; --ink: #ffffff; --ink-2: #d5e1ea; --muted: #9fb4c3; --line: rgba(255,255,255,.16); --line-2: rgba(255,255,255,.28); --surface: rgba(255,255,255,.06); --surface-2: rgba(255,255,255,.08); --surface-3: rgba(255,255,255,.12); color: var(--ink); }
-.sidebar .nav-item.active, .sidebar .nav-item.active * { background-color: #ff8813; color: #00243a; }
+.sidebar { background: var(--navy); --brand-soft: rgba(255,255,255,.12); --brand-softer: rgba(255,255,255,.08); border-color: var(--navy); --ink: #ffffff; --ink-2: #d5e1ea; --muted: #9fb4c3; --line: rgba(255,255,255,.16); --line-2: rgba(255,255,255,.28); --surface: rgba(255,255,255,.06); --surface-2: rgba(255,255,255,.08); --surface-3: rgba(255,255,255,.12); color: var(--ink); }
+.sidebar .nav-item.active, .sidebar .nav-item.active * { background-color: var(--accent-orange); color: var(--navy); }
 .sidebar .nav-item.active * { background-color: transparent; }
 @media (max-width: 900px) {
-  .topbar { background: #00243a; border-color: #00243a; color: #fff; --ink: #ffffff; --ink-2: #d5e1ea; --muted: #9fb4c3; }
-  .topbar .icon-btn { background: transparent; border-color: rgba(255,255,255,.2); color: #fff; }
+  .topbar { background: var(--navy); border-color: var(--navy); color: #ffffff; --ink: #ffffff; --ink-2: #d5e1ea; --muted: #9fb4c3; }
+  .topbar .icon-btn { width: 40px; height: 40px; background: transparent; border-color: rgba(255,255,255,.22); color: #ffffff; }
 }
 
-/* Inisial avatar selalu putih di atas warna segmennya */
-.avatar { color: #fff !important; }
+/* Inisial avatar segmen selalu putih; avatar akun utama mengikuti --on-fill (navy di atas oranye pada mode gelap) */
+.avatar.av-Marketing, .avatar.av-HR, .avatar.av-Business { color: #ffffff; }
 
 /* Kartu login bagian kiri selalu berlatar navy: teks harus tetap putih di mode terang maupun gelap */
 .auth-brand, .auth-brand h2 { color: #ffffff; }
 .auth-brand p { color: rgba(255, 255, 255, .82); }
 
-/* Bilah pembaruan (PWA maupun aplikasi desktop): kontras tegas di mode terang dan gelap */
-.pwa-update-bar { background: #00243a; color: #ffffff; border: 1px solid rgba(255, 255, 255, .18); }
-.pwa-update-bar .btn { background: #ff8a13; border-color: #ff8a13; color: #00243a; font-weight: 700; }
-.pwa-update-bar .btn:hover { filter: brightness(1.06); }
-.pwa-update-bar .icon-btn { color: rgba(255, 255, 255, .8); background: transparent; border-color: transparent; min-width: 28px; width: 28px; height: 28px; padding: 0; }
 .palette-in kbd { cursor: pointer; }

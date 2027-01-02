@@ -347,7 +347,7 @@ function table(headers, rows, opts = {}) {
   const tr = rows.map((r, i) => `<tr class="${opts.links?.[i] ? 'rowlink' : ''}" ${opts.links?.[i] ? `data-href="${esc(opts.links[i])}"` : ''}>${r.map((c, j) => `<td class="${headers[j].r ? 'r num' : ''}"${stack && j && headers[j].t ? ` data-label="${esc(headers[j].t)}"` : ''}>${c}</td>`).join('')}</tr>`).join('');
   return `<div class="tbl-wrap"><table class="tbl${stack ? ' stack' : ''}"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`;
 }
-function empty(title, text, ic = 'info') { return `<div class="empty">${icon(ic, 'i')}<h3>${esc(title)}</h3><p>${text}</p></div>`; }
+function empty(title, text, ic = 'info') { return `<div class="empty">${icon(ic, 'i')}<h2>${esc(title)}</h2><p>${text}</p></div>`; }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
 
 // ---------- filter: satu tombol, pilihannya di panel (HP: lembar bawah, desktop: popover) ----------
@@ -645,7 +645,7 @@ async function route(opts = {}) {
     tourAfterRoute();
   } catch (err) {
     if (mySeq !== routeSeq) return;
-    view.innerHTML = empty('Page could not be loaded', esc(err.message), 'alert');
+    view.innerHTML = empty('Halaman gagal dimuat', esc(err.message), 'alert');
     console.error(err);
   }
 }
@@ -1083,7 +1083,7 @@ async function pageMembers(view) {
     l.sort(MF.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : MF.sort === 'join' ? (a, b) => (b.join || '').localeCompare(a.join || '') : byScore);
     if (!$('#mf-count')) return;
     $('#mf-count').textContent = `Menampilkan ${Math.min(MF.limit, l.length)} dari ${l.length} member`;
-    $('#mf-list').innerHTML = l.slice(0, MF.limit).map(memberCard).join('') || empty('No matching members', 'Coba ubah kata kunci atau filter.');
+    $('#mf-list').innerHTML = l.slice(0, MF.limit).map(memberCard).join('') || empty('Tidak ada member yang cocok', 'Coba ubah kata kunci atau filter.');
     $('#mf-more').style.display = l.length > MF.limit ? '' : 'none';
   };
   draw();
@@ -1228,7 +1228,7 @@ async function pageShortlist(view) {
           <button class="icon-btn" type="button" data-swap="${p.m.id}" aria-label="Replace ${esc(p.m.name)}" data-tip="Replace">${icon('refresh')}</button></div>`;
       }).join('');
       return `<div class="card cv-hasil"><div class="card-head"><div class="card-title">${c.title}</div><span class="chip">${c.picks.length}</span></div>${short}${rows || '<p class="kpi-desc">Tidak ada kandidat.</p>'}</div>`;
-    }).join('') : empty('No criteria selected', 'Centang minimal satu kriteria di atas.', 'list');
+    }).join('') : empty('Belum ada kriteria dipilih', 'Centang minimal satu kriteria di atas.', 'list');
   };
   draw();
   view.querySelectorAll('[data-opt]').forEach(el => el.onchange = () => {
@@ -1530,7 +1530,7 @@ const eligibleChip = x => x.eligible === undefined ? '<span class="muted">—</s
 
 async function pageMemberStatus(view) {
   const ms = await members(), MS = await memberStatus();
-  if (!MS.ready) { view.innerHTML = empty('Status not ready yet', 'Spreadsheet member belum selesai dibaca. Coba lagi sebentar.'); return; }
+  if (!MS.ready) { view.innerHTML = empty('Status belum siap', 'Spreadsheet member belum selesai dibaca. Coba lagi sebentar.'); return; }
   const of = x => ms.filter(m => MS.by_member[m.id] === x), other = Object.values(MS.non_eligible).reduce((a, b) => a + b, 0);
   const none = ms.filter(m => !MS.by_member[m.id]);
   const what = { Pending: 'Eligible, proses onboarding belum mulai atau belum selesai.', 'General Member': 'Anggota umum komunitas.', 'Fully Onboarded': 'Onboarding selesai.', Churned: 'Sudah keluar dari komunitas.' };
@@ -1593,7 +1593,7 @@ async function pageEventTypes(view) {
     <section class="section">${sectionHead('All Events', 'Terbaru di atas.', `<select class="select" id="tf-kind" aria-label="Filter by category">${[['all', 'All categories'], ['public', 'Public'], ['private', 'Private'], ['none', 'Uncategorized']].map(([v, l]) => `<option value="${v}" ${TF.kind === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
       ${shown.length ? table([{ t: 'Event' }, { t: 'Date' }, { t: 'Registrants', r: true }, { t: 'Attended', r: true }, { t: 'Member', r: true }, { t: 'Category' }],
         shown.map(e => [`<b>${esc(e.name)}</b><div class="kpi-desc">${esc(e.source)}</div>`, e.date ? tgl(e.date) : '—', fmt(e.registrants), e.attended === null ? '—' : fmt(e.attended), e.rows ? `${Math.round(e.member_rows / e.rows * 100)}%` : '—', kindSelect(e, d.can_write)]), { stack: true })
-        : empty('No events in this category', 'Ubah filter kategori di atas.')}</section>`;
+        : empty('Belum ada event di kategori ini', 'Ubah filter kategori di atas.')}</section>`;
     $('#tf-kind').onchange = ev => { TF.kind = ev.target.value; draw(list); };
     bindKinds(async () => { const y = scrollY; draw((await eventTypes()).events); scrollTo(0, y); });
   };
@@ -1756,7 +1756,7 @@ function reportCharts(d) {
 async function pageReport(view) {
   let d = await api('/api/monthly-report');
   setCrumbs([['Monthly Report', '#/report']]);
-  if (d.empty) { view.innerHTML = `${pageHead('Monthly', 'Monthly Report', '')}${empty('No monthly data yet', 'Report terisi setelah data diunggah.')}`; return; }
+  if (d.empty) { view.innerHTML = `${pageHead('Monthly', 'Monthly Report', '')}${empty('Belum ada data bulanan', 'Report terisi setelah data diunggah.')}`; return; }
   const link = `/api/monthly-report/pdf?mode=${encodeURIComponent(S.mode)}&period=${encodeURIComponent(S.period || '')}`;
   const picker = `<select class="select" id="rp-month" aria-label="Report month">${$('#period').innerHTML}</select>`;
   const actions = `${picker}${d.can_edit ? ` <button type="button" class="btn ghost" id="rp-edit" aria-pressed="false">${icon('edit')} Edit report data</button>` : ''}${d.pdf ? ` <a class="btn" id="rp-pdf" href="${esc(link)}" download>${icon('download')} Export PDF</a>` : ''}`;
@@ -1850,7 +1850,7 @@ function sheetSection(SE) {
   const coming = SE.events.filter(e => e.upcoming), held = SE.events.filter(e => !e.upcoming);
   return `<section class="section mt-0">${sectionHead('Upcoming Events', `Daftar event mendatang dari Master Event. ${stampHtml(SE.checked)}.`, can('import') ? `<button class="btn ghost" type="button" id="sheet-now">${icon('upload')} Sync now</button>` : '')}
     ${(SE.errors || []).map(x => callout(`<strong>Perubahan sheet belum diterapkan.</strong> ${esc(x)}`, 'warn', 'alert')).join('')}
-    ${coming.length ? `<div class="grid g3">${coming.map(sheetCard).join('')}</div>` : empty('No upcoming event in the sheet', 'Event baru muncul di sini kalau nama tabnya memuat tanggal, mis. "Webinar X 15 Jan".')}</section>
+    ${coming.length ? `<div class="grid g3">${coming.map(sheetCard).join('')}</div>` : empty('Belum ada event mendatang di sheet', 'Event baru muncul di sini kalau nama tabnya memuat tanggal, mis. "Webinar X 15 Jan".')}</section>
     ${held.length ? `<section class="section">${sectionHead('Held Since the Last Report', 'Event setelah laporan terakhir. Kehadiran dihitung ke poin kalau tab-nya sudah menandai kolom Attend.')}<div class="grid g3">${held.map(sheetCard).join('')}</div></section>` : ''}`;
 }
 
@@ -1869,7 +1869,7 @@ async function pageSheetEvent(view, gid) {
   const SE = hasSheets() ? await sheetEvents() : { events: [] };
   const e = SE.events.find(x => x.gid === gid);
   const ET = e && hasTypes() ? await eventTypes() : null, kind = ET?.events.find(x => x.key === `tab:${gid}`);
-  if (!e) { view.innerHTML = empty('Event not found', 'Tab event ini tidak ada lagi di spreadsheet.'); return; }
+  if (!e) { view.innerHTML = empty('Event tidak ditemukan', 'Tab event ini tidak ada lagi di spreadsheet.'); return; }
   setCrumbs([['Activities', '#/events'], [e.name, '']]);
   const n = k => e.registrants.filter(r => r[k] === true).length, mine = e.registrants.filter(r => r.id).length;
   const mark = v => v === true ? '<span class="chip good">Yes</span>' : v === false ? '<span class="muted">No</span>' : '<span class="muted">—</span>';
@@ -1909,7 +1909,7 @@ async function pageEvents(view) {
   S.eventsAll = E;
   const addBtn = AE.can_write ? `<button type="button" class="btn" id="ev-add">${icon('plus')} Add activity</button>` : '';
   const managed = `<section class="section mt-0">${sectionHead('Activities Managed in the App', 'Event baru beserta checklist persiapan, pendaftar (approve / decline), dan kontributornya. Klik kartu untuk membuka detail.', '')}
-    ${AE.events.length ? `<div class="grid g3">${AE.events.map(appEventCard).join('')}</div>` : empty('No activities managed in the app yet', AE.can_write ? 'Klik <b>Add activity</b> untuk membuat event baru lengkap dengan checklist persiapannya.' : 'Tim Communiverse belum menambahkan event baru.', 'calendar')}</section>`;
+    ${AE.events.length ? `<div class="grid g3">${AE.events.map(appEventCard).join('')}</div>` : empty('Belum ada activity yang dikelola di aplikasi', AE.can_write ? 'Klik <b>Add activity</b> untuk membuat event baru lengkap dengan checklist persiapannya.' : 'Tim Communiverse belum menambahkan event baru.', 'calendar')}</section>`;
   const bindAdd = () => { const b = $('#ev-add'); if (b) b.onclick = () => openEventModal(AE); };
   if (!E.length) { view.innerHTML = pageHead('Activities', `${ORG.short} Activities`, '', addBtn) + sheet + managed; bindAdd(); bindSheetNow(); return; }
   const reg = E.reduce((s, e) => s + e.reg, 0), att = E.reduce((s, e) => s + e.att, 0);
@@ -1959,7 +1959,7 @@ async function pageEvents(view) {
 async function pageEvent(view, i) {
   const ev = await api('/api/events'); await members();
   const e = ev.events[+i];
-  if (!e) { view.innerHTML = empty('Activity not found', ''); return; }
+  if (!e) { view.innerHTML = empty('Activity tidak ditemukan', ''); return; }
   setCrumbs([['Activities', '#/events'], [e.name, '']]);
   S.eventsAll = ev.events;
   const sr = e.reg ? e.att / e.reg * 100 : 0;
@@ -1985,7 +1985,7 @@ async function pageEvent(view, i) {
     <div class="kpi-desc mt-4 mb-2">Recorded in app</div><div class="card" id="rep-board">${contribBoardHtml((e.app_contributors || []).map(c => ({ ...c, member_id: c.id, member: S.byId[c.id] })), ROLES_ORDER, canEdit())}</div></section>
   <section class="section">${sectionHead('Participant List', R.length ? `${R.length} baris di sheet Master Event. Member tertaut ke profilnya lewat email, nomor WhatsApp, atau nama lengkap.` : '')}
     ${R.length ? `<div class="tabs" id="ev-tabs" role="tablist"><button type="button" role="tab" aria-selected="true" class="tab on" data-k="hadir">Attended<span class="count">${came.length}</span></button>${noCol ? '' : `<button type="button" role="tab" aria-selected="false" class="tab" data-k="tidak">Absent<span class="count">${missed.length}</span></button>${unknown.length ? `<button type="button" role="tab" aria-selected="false" class="tab" data-k="kosong">No status<span class="count">${unknown.length}</span></button>` : ''}`}<button type="button" role="tab" aria-selected="false" class="tab" data-k="semua">All registrants<span class="count">${R.length}</span></button></div><div id="ev-list" class="mt-3"></div>`
-      : empty('Participant list not available', 'Tab event ini tidak ada di sheet Master Event.', 'users')}</section>` : ''}`;
+      : empty('Daftar peserta belum tersedia', 'Tab event ini tidak ada di sheet Master Event.', 'users')}</section>` : ''}`;
   if (admin()) {
     if (canEdit()) bindContribBoard($('#rep-board'), e.event_key, (e.app_contributors || []).map(c => ({ ...c, member_id: c.id })), () => route());
   }
@@ -2326,7 +2326,7 @@ function countBars(items) {
   return items.map(x => `<div class="cbar"><div class="meter-row"><span class="cbar-l" title="${esc(x.label)}">${esc(x.label)}</span><span>${x.n} <span class="muted">(${pct(x.n, tot, 0)})</span></span></div>${bar(x.n, max, 'var(--brand)', true)}</div>`).join('');
 }
 function analysisHtml(a) {
-  if (!a.n) return empty('No data to analyze yet', 'Analisis muncul otomatis setelah pendaftar di-import dari Google Form atau ditambahkan manual.', 'pie');
+  if (!a.n) return empty('Belum ada data untuk dianalisis', 'Analisis muncul otomatis setelah pendaftar di-import dari Google Form atau ditambahkan manual.', 'pie');
   return `<div class="card"><div class="card-title mb-2">Summary</div><ul class="facts">${a.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>
     <div class="grid g3 mt-4">${a.breakdowns.map(b => `<div class="card"><div class="card-title mb-2">${esc(b.title)}</div>${countBars(b.items)}</div>`).join('')}</div>
     ${a.questions.length ? `<h3 class="sub-title">Form answers</h3><div class="grid g2">${a.questions.map(q => `<div class="card"><div class="card-title">${esc(q.q)}</div><div class="card-sub mb-2">${q.answered} menjawab${q.multi ? ' · bisa pilih lebih dari satu' : ''}</div>
@@ -2391,7 +2391,7 @@ async function pageAppEvent(view, id) {
     <section class="section">${sectionHead('Registrants', `Setiap pendaftar perlu di-approve atau di-decline. Klik baris untuk melihat background check: data form, profil, dan riwayatnya di ${ORG.short}.`, W ? `<div class="head-actions"><button class="btn ghost" type="button" id="ae-manual">${icon('plus')} Add manually</button><button class="btn" type="button" id="ae-import">${icon('upload')} Import CSV</button></div>` : '')}
       ${R.length ? `<div class="toolbar"><div class="tabs" id="ae-tabs" role="tablist">${[['pending', 'Pending'], ['approved', 'Approved'], ['declined', 'Declined'], ['all', 'All']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${AEV.tab === k}" class="tab ${AEV.tab === k ? 'on' : ''}" data-k="${k}">${l}<span class="count">${counts[k]}</span></button>`).join('')}</div>
         <input class="input search" id="ae-q" aria-label="Search registrants" placeholder="Search name, company, or email…" value="${esc(AEV.q)}"></div><div id="ae-list"></div>`
-        : empty('No registrants yet', W ? 'Bagikan link form pendaftaran ke audiens, import CSV, atau tambah pendaftar satu per satu.' : 'Tim Communiverse belum memasukkan data pendaftar.', 'users')}</section>
+        : empty('Belum ada pendaftar', W ? 'Bagikan link form pendaftaran ke audiens, import CSV, atau tambah pendaftar satu per satu.' : 'Tim Communiverse belum memasukkan data pendaftar.', 'users')}</section>
     <section class="section">${sectionHead('Registration Insights', `Dihitung otomatis dari isian form pendaftaran dan data member ${ORG.short}.`)}${analysisHtml(d.analysis)}</section>`;
     const drawList = () => {
       const q = AEV.q.trim().toLowerCase();
@@ -2530,7 +2530,7 @@ function crmList(box, d, section, rows, { title, desc, segFilter = true, empty: 
           <input class="input sm" data-fu="owner" aria-label="PIC" list="team-dl" placeholder="PIC" value="${esc(f.owner || '')}"><input class="input sm fu-note" data-fu="note" aria-label="Follow-up notes" placeholder="Notes…" value="${esc(f.note || '')}"></div>${f.updated_at ? `<div class="kpi-desc">oleh ${esc(f.updated_by)} · ${tgl(f.updated_at)}</div>` : ''}`
         : `<span class="chip">${esc(f.status || 'To do')}</span>${f.owner ? `<div class="kpi-desc">PIC: ${esc(f.owner)}</div>` : ''}${f.note ? `<div class="kpi-desc">${esc(f.note)}</div>` : ''}`;
       return [who, r.context, `<div class="crm-contact">${contact}</div>`, follow];
-    })).replace('<table class="tbl', '<table class="tbl tbl-crm') : empty('No data', emptyText || 'Tidak ada yang cocok dengan filter ini.');
+    })).replace('<table class="tbl', '<table class="tbl tbl-crm') : empty('Belum ada data', emptyText || 'Tidak ada yang cocok dengan filter ini.');
     $('[data-more]', box).style.display = l.length > CRM.limit ? '' : 'none';
     $$('.fu', box).forEach(el => {
       const r = rows.find(x => x.key === el.dataset.key);
@@ -2623,7 +2623,7 @@ function broadcast(box, d) {
     $('#bc-prev').textContent = rs[0] ? fill(tpl, rs[0]) : '—';
     const shown = rs.slice(0, CRM.bcLimit || 25);
     $('#bc-list').innerHTML = shown.length ? table([{ t: 'Name' }, { t: 'WhatsApp' }, { t: 'Email' }, { t: '' }], shown.map(r => [esc(r.nick ? `${r.name} (${r.nick})` : r.name), esc(r.phone || '—'), esc(r.email || '—'),
-      r.phone ? `<a class="btn sm ghost" href="${waLink(r.phone, fill(tpl, r))}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="muted">—</span>'])) : empty('Empty audience', 'Pilih audiens lain.');
+      r.phone ? `<a class="btn sm ghost" href="${waLink(r.phone, fill(tpl, r))}" target="_blank" rel="noopener">WhatsApp</a>` : '<span class="muted">—</span>'])) : empty('Audiens kosong', 'Pilih audiens lain.');
     const more = $('#bc-more');
     if (more) { more.style.display = rs.length > shown.length ? '' : 'none'; more.textContent = `Show more (${shown.length} / ${rs.length})`; }
     $('#bc-copy').onclick = () => copyText(rs.map(r => `${r.name} (${r.phone || '-'}):\n${fill(tpl, r)}`).join('\n\n'), 'Messages copied');
@@ -2671,7 +2671,7 @@ async function pageLiving(box) {
     </div>
     ${(d.auto?.errors || []).map(x => callout(`<strong>Perubahan sheet belum diterapkan.</strong> ${esc(x)}`, 'warn', 'alert')).join('')}
     ${!d.every ? '' : d.auto?.checked ? `<p class="kpi-desc mb-3">Otomatis: terakhir dicek <b>${esc(d.auto.checked.replace('T', ' '))}</b>${d.auto.members_changed ? ` · data member berubah ${esc(d.auto.members_changed.replace('T', ' '))}` : ''}${d.auto.events_changed ? ` · data event berubah ${esc(d.auto.events_changed.replace('T', ' '))}` : ''}.</p>` : callout('Sinkron otomatis belum berjalan.', 'warn')}
-    ${!L ? empty('Never synced', d.can_sync ? 'Klik <b>Sync now</b> untuk mengambil versi terbaru dan melihat hasil crosscheck.' : 'Minta Super Admin, Admin, atau Community Manager menjalankan sync.', 'file') : `
+    ${!L ? empty('Belum pernah disinkronkan', d.can_sync ? 'Klik <b>Sync now</b> untuk mengambil versi terbaru dan melihat hasil crosscheck.' : 'Minta Super Admin, Admin, atau Community Manager menjalankan sync.', 'file') : `
     <p class="kpi-desc">Sync terakhir: <b>${esc(L.at.replace('T', ' '))}</b> oleh ${esc(L.by)}.</p>
     <div class="grid g4 mt-3 mb-4">
       ${kpi({ label: 'Rows in sheet', value: fmt(L.members.remote_rows), ico: 'file', desc: L.members.last_import ? `Import terakhir: ${fmt(L.members.last_import.row_count)} baris (${tgl(L.members.last_import.imported_at)})` : '' })}
@@ -3051,7 +3051,7 @@ function bindSegmentIndicators(ms, r) {
     $('#si-ind').innerHTML = IND.map(([k, l, f]) => `<option value="${k}" ${SEGI.ind === k ? 'selected' : ''}>${l} (${f(K).length})</option>`).join('');
     const [, label, f, note] = IND.find(x => x[0] === SEGI.ind), list = [...f(K)].sort(SEGI.ind === 'noev' ? (a, z) => ({ Tinggi: 0, Sedang: 1, Rendah: 2 }[a.suggest.priority] - { Tinggi: 0, Sedang: 1, Rendah: 2 }[z.suggest.priority]) : byScore);
     $('#si-note').innerHTML = info(label, esc(note(s)));
-    $('#si-list').innerHTML = list.slice(0, 24).map(SEGI.ind === 'noev' ? activationCard : memberCard).join('') || empty('No members found', 'Belum ada member yang teridentifikasi untuk indikator ini.');
+    $('#si-list').innerHTML = list.slice(0, 24).map(SEGI.ind === 'noev' ? activationCard : memberCard).join('') || empty('Member tidak ditemukan', 'Belum ada member yang teridentifikasi untuk indikator ini.');
     $('#si-all').style.display = list.length > 24 ? '' : 'none';
     $('#si-all').textContent = `Open all ${list.length} in panel`;
     $('#si-all').onclick = () => openDrawer({ title: `${label}${SEGI.seg ? ` · ${SEGI.seg}` : ''}`, sub: note(s), list });
@@ -3200,7 +3200,7 @@ function showAuth(me = {}) {
   const google = window.__TAURI__ ? '' : me.google || S.googleUrl || '';
   document.body.classList.add('auth-mode');
   const setup = me.setup_required;
-  const box = document.createElement('div');
+  const box = document.createElement('main');
   box.className = 'auth-wrap';
   box.innerHTML = `<form class="auth-card split" id="auth-form" autocomplete="on">
     <div class="auth-brand"><img class="auth-word" src="/static/brand/wordmark.png" alt="Communiverse ID"><img class="auth-mark" src="/static/brand/mark.png" alt=""><div><h2>${esc(ORG.name)}</h2><p>Lihat siapa yang aktif di komunitasmu, dan siapa yang perlu disapa.</p></div></div>
@@ -3362,7 +3362,7 @@ async function drawIntegrations() {
 
 // ---------- boot ----------
 function applyMode() { $$('#mode-ctrl button').forEach(b => { const on = b.dataset.mode === S.mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }); }
-function applyThemeIcon() { const dark = T().dark; $('#theme-btn').innerHTML = icon(dark ? 'moon' : 'sun'); $('#theme-btn').title = dark ? 'Dark mode' : 'Light mode'; $('#theme-btn').setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode'); }
+function applyThemeIcon() { const dark = T().dark; $('#theme-btn').innerHTML = icon(dark ? 'moon' : 'sun'); $('#theme-btn').title = dark ? 'Mode gelap' : 'Mode terang'; $('#theme-btn').setAttribute('aria-label', dark ? 'Beralih ke mode terang' : 'Beralih ke mode gelap'); }
 // =====================================================================
 // GUIDED TOUR (spotlight / coach marks): one short guide for the app and one per page or tab (8 Dec 2026)
 // =====================================================================
@@ -3658,7 +3658,7 @@ async function loadMeta() {
 // signed up with Google, waiting for an admin: nothing of the community is shown or fetched
 function showPending(me) {
   document.body.classList.add('auth-mode');
-  const box = document.createElement('div');
+  const box = document.createElement('main');
   box.className = 'auth-wrap';
   box.innerHTML = `<div class="auth-card">
     <div class="brand p-0 mb-4"><div class="brand-mark"><img src="/static/brand/icon-192.png" alt="Communiverse"></div><div><div class="brand-name">Communiverse</div><div class="brand-sub">Community Intelligence · ${esc(ORG.name)}</div></div></div>
@@ -3717,7 +3717,7 @@ async function boot() {
   $('#theme-btn').onclick = () => { const next = T().dark ? 'light' : 'dark'; document.documentElement.dataset.theme = next; store.set('cv-theme', next); applyThemeIcon(); route({ keepScroll: true, keepOverlay: true }); };
   $('#mode-ctrl').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.mode === S.mode) return; S.mode = b.dataset.mode; store.set('cv-mode', S.mode); resetData(); applyMode(); route(); };
   try { await loadMeta(); }
-  catch (err) { $('#view').innerHTML = empty('Failed to load workspace', esc(err.message), 'alert'); return; }
+  catch (err) { $('#view').innerHTML = empty('Workspace gagal dimuat', esc(err.message), 'alert'); return; }
   const onPeriodChange = e => { S.period = e.target.value; $('#period').value = S.period; const pm = $('#period-mobile'); if (pm) pm.value = S.period; store.set('cv-period', S.period); resetData(); closeSidebar(); route(); };
   $('#period').onchange = onPeriodChange;
   const pm = $('#period-mobile'); if (pm) pm.onchange = onPeriodChange;
