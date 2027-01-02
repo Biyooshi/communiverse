@@ -1102,15 +1102,18 @@ html.standalone .sidebar-foot .pwa-install-btn { display: none; }
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 14px;
   border-radius: 12px;
-  background: var(--ink);
-  color: var(--surface);
+  background: var(--navy);
+  color: #ffffff;
+  border: 1px solid var(--navy-line);
   box-shadow: var(--shadow-lg);
   font-size: 13px;
   font-weight: 600;
 }
-.pwa-update-bar .btn { padding: 4px 12px; min-height: 32px; font-size: 12px; }
+.pwa-update-bar .btn { padding: 5px 12px; min-height: 32px; font-size: 12px; background: var(--accent-orange); border-color: var(--accent-orange); color: var(--navy); font-weight: 700; }
+.pwa-update-bar .btn:hover { background: var(--accent-orange-hover); border-color: var(--accent-orange-hover); }
+.pwa-update-bar .icon-btn { color: rgba(255, 255, 255, .82); background: transparent; border-color: transparent; min-width: 28px; width: 28px; height: 28px; padding: 0; }
 .pwa-ios-hint {
   position: fixed;
   left: 16px;

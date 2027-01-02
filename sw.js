@@ -1,5 +1,5 @@
 /* Communiverse Demo PWA cache. Asset names are versioned by the GitHub Pages deployment. */
-const CACHE = 'communiverse-demo-pwa-e3a5949f43';
+const CACHE = 'communiverse-demo-pwa-cae9c7f653';
 const PRECACHE = [
   './', './index.html', './app.css', './tema.css', './aplikasi.js', './app.js', './demo.js', './demo-events.js',
   './brand/icon-192.png', './brand/icon-512.png', './brand/icon-maskable-512.png', './brand/icon-180.png'

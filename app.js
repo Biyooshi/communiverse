@@ -303,7 +303,8 @@ function sectionHead(title, desc, right = '') {
   return `<div class="section-head"><div><h2>${title}</h2>${desc ? `<p class="section-desc">${desc}</p>` : ''}</div>${right}</div>`;
 }
 function pageHead(eyebrow, title, lead, right = '') {
-  const ctx = eyebrow && String(eyebrow).trim().toLowerCase() !== String(title).trim().toLowerCase()
+  const eb = String(eyebrow || '').trim();
+  const ctx = eb && !String(title || '').toLowerCase().includes(eb.toLowerCase())
     ? `<p class="page-ctx">${eyebrow}</p>`
     : '';
   return `<div class="page-head"><div><h1>${title}</h1>${ctx}${lead ? `<p class="lead">${lead}</p>` : ''}</div>${right}</div>`;
